@@ -1587,7 +1587,7 @@
             <span id="api-connection-status-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300">Checking...</span>
           </div>
           <div class="flex flex-col sm:flex-row gap-3">
-            <input type="text" id="settings-api-endpoint" placeholder="e.g. https://cloud-optimizer-api.up.railway.app or leave blank for current domain" class="flex-1 bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-900 outline-none focus:ring-2 focus:ring-sage-500">
+            <input type="text" id="settings-api-endpoint" placeholder="e.g. https://cloud-optimizer-chz5.onrender.com or leave blank for current domain" class="flex-1 bg-cream-50 border border-cream-300 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-900 outline-none focus:ring-2 focus:ring-sage-500">
             <button type="button" onclick="saveAndTestApiEndpoint()" class="btn-lift px-5 py-2 rounded-xl bg-sage-600 hover:bg-sage-700 text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-1.5 shrink-0">
               <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
               <span>Save &amp; Test</span>
@@ -1789,9 +1789,13 @@
 
   <!-- JAVASCRIPT CONTROLLER -->
   <script>
+    const DEFAULT_NETLIFY_BACKEND_URL = 'https://cloud-optimizer-chz5.onrender.com';
     function getApiBase() {
       const saved = localStorage.getItem('cloudopt_api_url');
       if (saved && saved.trim()) return saved.trim().replace(/\/+$/, '');
+      if (window.location.hostname.endsWith('netlify.app')) {
+        return DEFAULT_NETLIFY_BACKEND_URL;
+      }
       return '';
     }
     let API = getApiBase();
@@ -2593,7 +2597,7 @@
     function initApiEndpointUI() {
       const input = document.getElementById('settings-api-endpoint');
       if (input) {
-        input.value = localStorage.getItem('cloudopt_api_url') || '';
+        input.value = localStorage.getItem('cloudopt_api_url') || getApiBase();
       }
       checkApiConnection();
     }
@@ -5365,7 +5369,7 @@
       initFirebase();
       loadLocalUserSession();
       const input = document.getElementById('settings-api-endpoint');
-      if (input) input.value = localStorage.getItem('cloudopt_api_url') || '';
+      if (input) input.value = localStorage.getItem('cloudopt_api_url') || getApiBase();
       await checkApiConnection();
       lucide.createIcons();
 
