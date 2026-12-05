@@ -1,11 +1,27 @@
 # Netlify Configuration for CloudOptimizer
 # https://docs.netlify.com/configure-builds/file-based-configuration/
+#
+# Note on the "Powered by Netlify" badge / Netlify Drawer:
+# Netlify injects the floating badge from site-level settings. To disable it:
+# Netlify UI -> Site configuration -> General -> Netlify Drawer -> Disable (or Badge settings).
+# The frontend layout also reserves bottom-right clearance so buttons remain clickable even if enabled.
 
 [build]
-  # Directory to publish to Netlify CDN
   publish = "frontend"
 
-# SPA client-side routing fallback
+# Do NOT rewrite /api/* or /health to index.html with HTTP 200 when no backend is attached.
+# Return 404 JSON/HTML so the client detects offline mode accurately and Export CSV falls back cleanly.
+[[redirects]]
+  from = "/api/*"
+  to = "/404.html"
+  status = 404
+
+[[redirects]]
+  from = "/health"
+  to = "/404.html"
+  status = 404
+
+# SPA client-side routing fallback for non-API frontend routes
 [[redirects]]
   from = "/*"
   to = "/index.html"
@@ -26,3 +42,7 @@
     Content-Type = "image/svg+xml"
     Cache-Control = "public, max-age=86400"
 
+[[headers]]
+  for = "/*.css"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"

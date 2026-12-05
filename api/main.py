@@ -1,12 +1,19 @@
 """FastAPI Backend for Autonomous Cloud Cost & Performance Optimizer.
 Serves stored multi-agent telemetry, forecasting results, scaling audit logs,
-and interactive simulation endpoints.
+and interactive simulation endpoints with per-user authentication and isolation.
 """
 import os
+import re
 import json
-from typing import Dict, Any, List, Optional
+import copy
+import hmac
+import time
+import base64
+import hashlib
+import secrets
+from typing import Dict, Any, List, Optional, Tuple
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Form, Depends, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -33,15 +40,19 @@ app = FastAPI(
     version="2.0.0",
 )
 
-# Initialize Stateful Optimizer Engine
+RESULTS_DIR = "data/results"
+OUTPUTS_DIR = "outputs"
+
+# Load baseline rules & demo template (never mutated by individual users)
 GLOBAL_RULES = load_rules()
-GLOBAL_FLEET, GLOBAL_TELEMETRY = generate_fleet_telemetry()
+DEMO_FLEET_TEMPLATE, DEMO_TELEMETRY_TEMPLATE = generate_fleet_telemetry()
 GLOBAL_LOGGER = AuditLogger()
-GLOBAL_RECOMMENDATIONS = generate_recommendations(GLOBAL_FLEET, GLOBAL_RULES)
-GLOBAL_MANAGER = FleetExecutionManager(GLOBAL_FLEET, GLOBAL_RECOMMENDATIONS, GLOBAL_RULES, GLOBAL_LOGGER)
 
 # CORS configuration
-allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:5500,http://localhost:8000")
+allowed_origins_env = os.getenv(
+    "ALLOWED_ORIGINS",
+    "http://localhost:3000,http://127.0.0.1:5500,http://localhost:8000",
+)
 origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
 
 app.add_middleware(
@@ -52,15 +63,293 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-RESULTS_DIR = "data/results"
-OUTPUTS_DIR = "outputs"
+# =========================================================================
+# AUTHENTICATION, TOKEN SIGNING & PER-USER ISOLATION
+# =========================================================================
+
+AUTH_SECRET = (os.getenv("AUTH_SECRET") or secrets.token_urlsafe(32)).encode("utf-8")
+TOKEN_TTL_SECONDS = 86400  # 24 hours
+ENABLE_DEMO_AUTH = os.getenv("ENABLE_DEMO_AUTH", "true").lower() == "true"
+
+ALLOWED_SELF_ROLES = {
+    "Lead Cloud Architect",
+    "Cloud Architect",
+    "DevOps & FinOps Specialist",
+    "DevOps Engineer",
+    "Infrastructure Director",
+    "Site Reliability Engineer",
+    "Platform Operations Lead",
+    "Viewer",
+}
+
+USER_ACCOUNTS: Dict[str, Dict[str, Any]] = {}
+USER_SESSIONS: Dict[str, Dict[str, Any]] = {}
+REVOKED_TOKENS: set = set()
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(data + padding)
+
+
+def _hash_password(password: str, salt: Optional[bytes] = None) -> Tuple[str, str]:
+    """Derive a salted PBKDF2-HMAC-SHA256 password hash."""
+    if salt is None:
+        salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 200_000)
+    return salt.hex(), dk.hex()
+
+
+def _verify_password(password: str, salt_hex: str, expected_hash_hex: str) -> bool:
+    """Constant-time verification of a password against stored salt and hash."""
+    if not salt_hex or not expected_hash_hex:
+        return False
+    salt = bytes.fromhex(salt_hex)
+    _, computed_hash = _hash_password(password, salt)
+    return hmac.compare_digest(computed_hash, expected_hash_hex)
+
+
+def _sanitize_role(requested_role: Optional[str]) -> str:
+    """Constrain self-assigned roles to an explicit non-privileged allowlist."""
+    if not requested_role:
+        return "Cloud Architect"
+    cleaned = requested_role.strip()
+    if cleaned in ALLOWED_SELF_ROLES:
+        return cleaned
+    return "Cloud Architect"
+
+
+def _create_access_token(account: Dict[str, Any]) -> str:
+    """Issue an HMAC-SHA256 signed bearer token bound to a single user account."""
+    now = int(time.time())
+    header = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode("utf-8"))
+    payload = _b64url_encode(
+        json.dumps(
+            {
+                "sub": account["email"],
+                "uid": account["id"],
+                "is_admin": bool(account.get("is_admin", False)),
+                "is_demo": bool(account.get("is_demo", False)),
+                "iat": now,
+                "exp": now + TOKEN_TTL_SECONDS,
+                "jti": secrets.token_hex(16),
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+    )
+    signing_input = f"{header}.{payload}".encode("ascii")
+    sig = hmac.new(AUTH_SECRET, signing_input, hashlib.sha256).digest()
+    return f"{header}.{payload}.{_b64url_encode(sig)}"
+
+
+def _decode_access_token(token: str) -> Dict[str, Any]:
+    """Validate token signature, expiration, revocation, and backing account."""
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise HTTPException(status_code=401, detail="Invalid authentication token.")
+    header_b64, payload_b64, sig_b64 = parts
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    expected_sig = hmac.new(AUTH_SECRET, signing_input, hashlib.sha256).digest()
+    try:
+        provided_sig = _b64url_decode(sig_b64)
+        if not hmac.compare_digest(expected_sig, provided_sig):
+            raise HTTPException(status_code=401, detail="Invalid authentication token.")
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=401, detail="Malformed authentication token.")
+
+    if int(payload.get("exp", 0)) <= int(time.time()):
+        raise HTTPException(status_code=401, detail="Authentication token has expired.")
+
+    jti = payload.get("jti")
+    if jti and jti in REVOKED_TOKENS:
+        raise HTTPException(status_code=401, detail="Authentication token has been revoked.")
+
+    email = str(payload.get("sub", "")).strip().lower()
+    account = USER_ACCOUNTS.get(email)
+    if not account or account.get("status") != "ACTIVE":
+        raise HTTPException(status_code=401, detail="Account not found or inactive.")
+
+    return {"account": account, "payload": payload}
+
+
+def _extract_bearer_token(authorization: Optional[str]) -> Optional[str]:
+    if not authorization:
+        return None
+    parts = authorization.strip().split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
+        return None
+    return parts[1].strip()
+
+
+def require_current_user(authorization: Optional[str] = Header(None)) -> Dict[str, Any]:
+    """Dependency requiring a valid Bearer token for protected endpoints."""
+    token = _extract_bearer_token(authorization)
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication required. Sign in to obtain a bearer token.")
+    decoded = _decode_access_token(token)
+    return decoded["account"]
+
+
+def get_optional_user(authorization: Optional[str] = Header(None)) -> Optional[Dict[str, Any]]:
+    """Optional Bearer token check; raises 401 if a malformed/invalid token is sent."""
+    if not authorization:
+        return None
+    token = _extract_bearer_token(authorization)
+    if not token:
+        raise HTTPException(status_code=401, detail="Invalid Authorization header format.")
+    return _decode_access_token(token)["account"]
+
+
+def _public_user(account: Dict[str, Any]) -> Dict[str, Any]:
+    """Return user profile stripped of credential secrets."""
+    return {
+        "id": account["id"],
+        "name": account["name"],
+        "email": account["email"],
+        "role": account["role"],
+        "is_admin": bool(account.get("is_admin", False)),
+        "is_demo": bool(account.get("is_demo", False)),
+        "organization": account.get("organization", "Enterprise Cloud Operations"),
+        "avatar_url": account.get("avatar_url", ""),
+        "preferences": copy.deepcopy(account.get("preferences", {})),
+        "status": account.get("status", "ACTIVE"),
+    }
+
+
+def _seed_initial_accounts() -> None:
+    """Seed non-privileged demo account and optional env-configured admin account."""
+    demo_salt, demo_hash = _hash_password(secrets.token_urlsafe(24))
+    USER_ACCOUNTS["demo@cloudopt.ai"] = {
+        "id": "usr_demo",
+        "name": "Demo Operator",
+        "email": "demo@cloudopt.ai",
+        "role": "Demo Viewer",
+        "is_admin": False,
+        "is_demo": True,
+        "organization": "CloudOptimizer Demo Sandbox",
+        "avatar_url": "",
+        "preferences": {
+            "email_alerts_high_risk": True,
+            "auto_approve_notifications": True,
+            "weekly_digest": False,
+        },
+        "status": "ACTIVE",
+        "password_salt": demo_salt,
+        "password_hash": demo_hash,
+    }
+
+    admin_email = os.getenv("CLOUDOPT_ADMIN_EMAIL", "").strip().lower()
+    admin_password = os.getenv("CLOUDOPT_ADMIN_PASSWORD", "")
+    if admin_email and len(admin_password) >= 8:
+        salt, pw_hash = _hash_password(admin_password)
+        USER_ACCOUNTS[admin_email] = {
+            "id": "usr_admin",
+            "name": "System Administrator",
+            "email": admin_email,
+            "role": "System Administrator",
+            "is_admin": True,
+            "is_demo": False,
+            "organization": "Enterprise Cloud Operations",
+            "avatar_url": "",
+            "preferences": {
+                "email_alerts_high_risk": True,
+                "auto_approve_notifications": True,
+                "weekly_digest": True,
+            },
+            "status": "ACTIVE",
+            "password_salt": salt,
+            "password_hash": pw_hash,
+        }
+
+
+_seed_initial_accounts()
+
+
+def _create_demo_session() -> Dict[str, Any]:
+    rules = copy.deepcopy(GLOBAL_RULES)
+    fleet_df = DEMO_FLEET_TEMPLATE.copy()
+    telemetry_df = DEMO_TELEMETRY_TEMPLATE.copy()
+    recs = generate_recommendations(fleet_df, rules)
+    mgr = FleetExecutionManager(fleet_df, recs, rules, GLOBAL_LOGGER)
+    return {
+        "has_uploaded_data": True,
+        "is_demo": True,
+        "rules": rules,
+        "fleet_df": fleet_df,
+        "telemetry_df": telemetry_df,
+        "recommendations": recs,
+        "manager": mgr,
+    }
+
+
+def _create_empty_user_session() -> Dict[str, Any]:
+    return {
+        "has_uploaded_data": False,
+        "is_demo": False,
+        "rules": copy.deepcopy(GLOBAL_RULES),
+        "fleet_df": pd.DataFrame(),
+        "telemetry_df": pd.DataFrame(),
+        "recommendations": [],
+        "manager": None,
+    }
+
+
+def get_user_session(account: Dict[str, Any]) -> Dict[str, Any]:
+    """Return the isolated workspace session belonging strictly to `account`."""
+    email = account["email"]
+    if email not in USER_SESSIONS:
+        if account.get("is_demo"):
+            USER_SESSIONS[email] = _create_demo_session()
+        else:
+            USER_SESSIONS[email] = _create_empty_user_session()
+    return USER_SESSIONS[email]
+
+
+def get_read_context(
+    current_user: Optional[Dict[str, Any]],
+    is_demo: Optional[bool] = False,
+) -> Tuple[bool, pd.DataFrame, Any, Optional[FleetExecutionManager], pd.DataFrame, Dict[str, Any], bool]:
+    """Resolve read context from verified user token or explicit public demo preview."""
+    if current_user is not None:
+        session = get_user_session(current_user)
+        has_data = bool(session.get("has_uploaded_data")) and not session["fleet_df"].empty and session["manager"] is not None
+        return (
+            has_data,
+            session["fleet_df"],
+            session["recommendations"],
+            session["manager"],
+            session["telemetry_df"],
+            session["rules"],
+            bool(current_user.get("is_demo", False)),
+        )
+
+    if is_demo:
+        demo_acct = USER_ACCOUNTS["demo@cloudopt.ai"]
+        session = get_user_session(demo_acct)
+        return (
+            True,
+            session["fleet_df"],
+            session["recommendations"],
+            session["manager"],
+            session["telemetry_df"],
+            session["rules"],
+            True,
+        )
+
+    raise HTTPException(status_code=401, detail="Authentication required.")
 
 
 def read_csv_safe(filename: str, limit: int = 2000) -> List[Dict[str, Any]]:
     """Safely read CSV from RESULTS_DIR, filling NaNs to avoid invalid JSON."""
     filepath = os.path.join(RESULTS_DIR, filename)
     if not os.path.exists(filepath):
-        # Fallback to outputs dir
         filepath = os.path.join(OUTPUTS_DIR, filename)
         if not os.path.exists(filepath):
             return []
@@ -68,7 +357,6 @@ def read_csv_safe(filename: str, limit: int = 2000) -> List[Dict[str, Any]]:
     try:
         df = pd.read_csv(filepath)
         df = df.head(limit)
-        # Convert NaN and Inf to friendly JSON values
         return df.fillna(0).to_dict(orient="records")
     except Exception as e:
         print(f"Error reading {filename}: {e}")
@@ -76,12 +364,13 @@ def read_csv_safe(filename: str, limit: int = 2000) -> List[Dict[str, Any]]:
 
 
 @app.get("/health")
+@app.get("/api/health")
 def health_check() -> Dict[str, Any]:
     """Health check endpoint used by hosting platforms and container probes."""
     return {
         "status": "ok",
         "service": "Autonomous Cloud Cost Optimizer API",
-        "version": "1.0.0",
+        "version": "2.0.0",
     }
 
 
@@ -90,10 +379,9 @@ def get_overview() -> Dict[str, Any]:
     """Return top-level KPIs, cost savings, and fleet optimization status."""
     overview_path = os.path.join(RESULTS_DIR, "overview.json")
     if os.path.exists(overview_path):
-        with open(overview_path, "r") as f:
+        with open(overview_path, "r", encoding="utf-8") as f:
             return json.load(f)
 
-    # Fallback compute from evaluation and vm_summary if JSON not generated yet
     eval_data = read_csv_safe("evaluation.csv")
     vm_data = read_csv_safe("vm_summary.csv")
 
@@ -172,7 +460,7 @@ def get_config() -> Dict[str, str]:
 
     def read_file(p: str) -> str:
         if os.path.exists(p):
-            with open(p, "r") as f:
+            with open(p, "r", encoding="utf-8") as f:
                 return f.read()
         return "# File not generated yet. Run pipeline first."
 
@@ -191,28 +479,13 @@ class SimulateStepRequest(BaseModel):
     price_per_server: float = Field(default=1.0, gt=0.0)
 
 
-CURRENT_USER_PROFILE = {
-    "name": "Cloud Operations Lead",
-    "email": "admin@cloudopt.ai",
-    "role": "Lead Cloud Architect",
-    "organization": "Enterprise Cloud Operations",
-    "avatar_url": "",
-    "preferences": {
-        "email_alerts_high_risk": True,
-        "auto_approve_notifications": True,
-        "weekly_digest": False,
-    },
-    "status": "ACTIVE",
-}
-
-
 class LoginRequest(BaseModel):
     email: str = Field(...)
-    password: str = Field(...)
+    password: str = Field(..., min_length=6)
 
 
 class RegisterRequest(BaseModel):
-    name: str = Field(...)
+    name: str = Field(..., min_length=1)
     email: str = Field(...)
     password: str = Field(..., min_length=6)
     role: Optional[str] = Field(default="Cloud Architect")
@@ -220,7 +493,6 @@ class RegisterRequest(BaseModel):
 
 class ProfileUpdateRequest(BaseModel):
     name: Optional[str] = None
-    email: Optional[str] = None
     role: Optional[str] = None
     organization: Optional[str] = None
     avatar_url: Optional[str] = None
@@ -228,84 +500,160 @@ class ProfileUpdateRequest(BaseModel):
 
 
 class PasswordUpdateRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
     new_password: str = Field(..., min_length=6)
 
 
 @app.post("/api/auth/login")
 def login(creds: LoginRequest) -> Dict[str, Any]:
-    """Authenticate a cloud administrator or engineer."""
-    global CURRENT_USER_PROFILE
+    """Authenticate a registered user against stored salted PBKDF2 password hashes."""
     email_clean = creds.email.strip().lower()
-    if not creds.password or len(creds.password) < 3:
-        raise HTTPException(status_code=400, detail="Invalid password provided.")
+    if "@" not in email_clean:
+        raise HTTPException(status_code=400, detail="Valid email address is required.")
 
-    # Determine user role from email or default to Cloud Infrastructure Engineer
-    name = "Cloud Administrator" if "admin" in email_clean else email_clean.split("@")[0].replace(".", " ").title()
-    role = "Lead Cloud Architect" if "admin" in email_clean else "DevOps & FinOps Specialist"
+    account = USER_ACCOUNTS.get(email_clean)
+    if not account or account.get("is_demo"):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-    CURRENT_USER_PROFILE["name"] = name
-    CURRENT_USER_PROFILE["email"] = email_clean
-    CURRENT_USER_PROFILE["role"] = role
+    if not _verify_password(creds.password, account["password_salt"], account["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
 
+    token = _create_access_token(account)
     return {
         "status": "success",
-        "token": f"opt_session_{abs(hash(email_clean)) % 1000000:06d}",
-        "user": CURRENT_USER_PROFILE,
+        "token": token,
+        "user": _public_user(account),
     }
 
 
 @app.post("/api/auth/register")
 def register(user_data: RegisterRequest) -> Dict[str, Any]:
-    """Register a new user account."""
-    global CURRENT_USER_PROFILE
-    CURRENT_USER_PROFILE["name"] = user_data.name.strip()
-    CURRENT_USER_PROFILE["email"] = user_data.email.strip().lower()
-    CURRENT_USER_PROFILE["role"] = user_data.role or "DevOps Engineer"
+    """Register a new non-privileged user account with its own isolated profile."""
+    email_clean = user_data.email.strip().lower()
+    if "@" not in email_clean or "." not in email_clean.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Valid email address is required.")
+    if email_clean in USER_ACCOUNTS:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
+    name_clean = user_data.name.strip()
+    if not name_clean:
+        raise HTTPException(status_code=400, detail="Name is required.")
+
+    salt, pw_hash = _hash_password(user_data.password)
+    account = {
+        "id": f"usr_{secrets.token_hex(8)}",
+        "name": name_clean,
+        "email": email_clean,
+        "role": _sanitize_role(user_data.role),
+        "is_admin": False,  # Never infer admin privilege from email or registration payload
+        "is_demo": False,
+        "organization": "Enterprise Cloud Operations",
+        "avatar_url": "",
+        "preferences": {
+            "email_alerts_high_risk": True,
+            "auto_approve_notifications": True,
+            "weekly_digest": False,
+        },
+        "status": "ACTIVE",
+        "password_salt": salt,
+        "password_hash": pw_hash,
+    }
+    USER_ACCOUNTS[email_clean] = account
+    USER_SESSIONS[email_clean] = _create_empty_user_session()
+
+    token = _create_access_token(account)
     return {
         "status": "success",
-        "token": f"opt_session_{abs(hash(user_data.email)) % 1000000:06d}",
-        "user": CURRENT_USER_PROFILE,
+        "token": token,
+        "user": _public_user(account),
     }
+
+
+@app.post("/api/auth/demo")
+def login_demo() -> Dict[str, Any]:
+    """Issue a scoped, non-privileged demo sandbox token."""
+    if not ENABLE_DEMO_AUTH:
+        raise HTTPException(status_code=403, detail="Demo mode is disabled on this server.")
+    demo_account = USER_ACCOUNTS["demo@cloudopt.ai"]
+    token = _create_access_token(demo_account)
+    return {
+        "status": "success",
+        "token": token,
+        "user": _public_user(demo_account),
+    }
+
+
+@app.post("/api/auth/logout")
+def logout(
+    authorization: Optional[str] = Header(None),
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Revoke the active bearer token."""
+    token = _extract_bearer_token(authorization)
+    if token:
+        decoded = _decode_access_token(token)
+        jti = decoded["payload"].get("jti")
+        if jti:
+            REVOKED_TOKENS.add(jti)
+    return {"status": "success", "message": f"Signed out {current_user['email']}."}
 
 
 @app.get("/api/auth/me")
-def get_current_user() -> Dict[str, Any]:
-    """Return active profile information."""
-    return {
-        "user": CURRENT_USER_PROFILE
-    }
+def get_current_user(current_user: Dict[str, Any] = Depends(require_current_user)) -> Dict[str, Any]:
+    """Return profile information for the authenticated user only."""
+    return {"user": _public_user(current_user)}
 
 
 @app.post("/api/auth/profile")
-def update_profile(req: ProfileUpdateRequest) -> Dict[str, Any]:
-    """Update user profile settings (name, role, organization, avatar, preferences)."""
-    global CURRENT_USER_PROFILE
+def update_profile(
+    req: ProfileUpdateRequest,
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Update only the authenticated user's own profile settings."""
     if req.name is not None and req.name.strip():
-        CURRENT_USER_PROFILE["name"] = req.name.strip()
-    if req.email is not None and req.email.strip():
-        CURRENT_USER_PROFILE["email"] = req.email.strip().lower()
+        current_user["name"] = req.name.strip()
     if req.role is not None and req.role.strip():
-        CURRENT_USER_PROFILE["role"] = req.role.strip()
+        if current_user.get("is_admin"):
+            current_user["role"] = req.role.strip()
+        else:
+            current_user["role"] = _sanitize_role(req.role)
     if req.organization is not None and req.organization.strip():
-        CURRENT_USER_PROFILE["organization"] = req.organization.strip()
+        current_user["organization"] = req.organization.strip()
     if req.avatar_url is not None:
-        CURRENT_USER_PROFILE["avatar_url"] = req.avatar_url.strip()
+        current_user["avatar_url"] = req.avatar_url.strip()
     if req.preferences is not None:
-        CURRENT_USER_PROFILE.setdefault("preferences", {}).update(req.preferences)
+        current_user.setdefault("preferences", {}).update(req.preferences)
 
     return {
         "status": "success",
         "message": "Profile updated successfully.",
-        "user": CURRENT_USER_PROFILE,
+        "user": _public_user(current_user),
     }
 
 
 @app.post("/api/auth/password")
-def change_password(req: PasswordUpdateRequest) -> Dict[str, Any]:
-    """Update user password."""
+def change_password(
+    req: PasswordUpdateRequest,
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Update the authenticated user's password after verifying their current password."""
+    if current_user.get("is_demo"):
+        raise HTTPException(status_code=403, detail="Demo account password cannot be modified.")
+
+    if not _verify_password(
+        req.current_password,
+        current_user["password_salt"],
+        current_user["password_hash"],
+    ):
+        raise HTTPException(status_code=401, detail="Current password is incorrect.")
+
     if len(req.new_password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+
+    new_salt, new_hash = _hash_password(req.new_password)
+    current_user["password_salt"] = new_salt
+    current_user["password_hash"] = new_hash
+
     return {
         "status": "success",
         "message": "Password updated successfully.",
@@ -313,11 +661,16 @@ def change_password(req: PasswordUpdateRequest) -> Dict[str, Any]:
 
 
 @app.post("/api/storage/upload")
-async def upload_file(file: UploadFile = File(...)) -> Dict[str, Any]:
-    """Storage upload fallback: accepts files (CSV telemetry, avatar photos) and saves locally."""
-    upload_dir = "data/uploads"
+async def upload_file(
+    file: UploadFile = File(...),
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Authenticated storage upload saving sanitized filenames under user-scoped directory."""
+    user_folder = re.sub(r"[^a-zA-Z0-9_.-]", "_", current_user["id"])
+    upload_dir = os.path.join("data", "uploads", user_folder)
     os.makedirs(upload_dir, exist_ok=True)
-    safe_filename = file.filename.replace(" ", "_")
+    raw_name = os.path.basename(file.filename or "upload.bin")
+    safe_filename = re.sub(r"[^a-zA-Z0-9_.-]", "_", raw_name)
     file_path = os.path.join(upload_dir, safe_filename)
     contents = await file.read()
     with open(file_path, "wb") as f:
@@ -327,30 +680,27 @@ async def upload_file(file: UploadFile = File(...)) -> Dict[str, Any]:
         "status": "success",
         "filename": safe_filename,
         "size_bytes": len(contents),
-        "url": f"/data/uploads/{safe_filename}",
+        "url": f"/data/uploads/{user_folder}/{safe_filename}",
         "storage_provider": "local_storage",
     }
 
 
 @app.post("/api/simulate-step")
-def simulate_single_step(req: SimulateStepRequest) -> Dict[str, Any]:
+def simulate_single_step(
+    req: SimulateStepRequest,
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
     """Interactive endpoint: compute real-time scaling action, safety checks, and explanation."""
-    # Compute optimal action based on current load, forecast, and capacity
     total_capacity = req.current_servers * req.capacity_per_server
     effective_future_load = max(req.current_demand, req.forecast_demand)
 
-    # Decision logic combining trained bounds & proactive headroom
     if effective_future_load > total_capacity * 0.85:
-        target_action = 2  # Add server
         target_servers = req.current_servers + 1
     elif effective_future_load < (req.current_servers - 1) * req.capacity_per_server * 0.65:
-        target_action = 0  # Remove server
         target_servers = req.current_servers - 1
     else:
-        target_action = 1  # Hold
         target_servers = req.current_servers
 
-    # Pass through DeploymentAgent safety validation
     deployer = DeploymentAgent(min_servers=1, max_servers=10, dry_run=True)
     safe_servers, safety_status = deployer.validate_action(req.current_servers, target_servers)
 
@@ -402,42 +752,19 @@ class WhatIfRequest(BaseModel):
 
 
 class GuidedStartRequest(BaseModel):
-    data_source: str = "demo"  # "demo" or "upload"
-    preset: str = "Balanced"  # Careful, Balanced, Aggressive
-    mode: str = "Suggest only"  # "Suggest only" or "Auto-fix safe items"
-
-
-USER_SESSIONS: Dict[str, Dict[str, Any]] = {}
-
-
-def is_demo_user(user_email: Optional[str] = None, is_demo: Optional[bool] = False) -> bool:
-    """Check if the requesting session is the demo account or requested demo preview."""
-    if is_demo:
-        return True
-    if not user_email:
-        return True  # Default to demo for test scripts / guest default
-    e = user_email.strip().lower()
-    return e in ["admin@cloudopt.ai", "demo@cloudopt.ai", "demo"]
-
-
-def get_fleet_context(user_email: Optional[str] = None, is_demo: Optional[bool] = False):
-    """Returns (has_data, fleet_df, recommendations_dict, manager, telemetry_df) based on user state."""
-    if is_demo_user(user_email, is_demo):
-        return True, GLOBAL_FLEET, GLOBAL_RECOMMENDATIONS, GLOBAL_MANAGER, GLOBAL_TELEMETRY
-
-    e = user_email.strip().lower()
-    if e in USER_SESSIONS and USER_SESSIONS[e].get("has_uploaded_data", False):
-        s = USER_SESSIONS[e]
-        return True, s["fleet_df"], s["recommendations"], s["manager"], s["telemetry_df"]
-
-    # Real user who hasn't added data yet
-    return False, pd.DataFrame(), {}, None, pd.DataFrame()
+    data_source: str = "demo"
+    preset: str = "Balanced"
+    mode: str = "Suggest only"
 
 
 @app.get("/api/v2/summary")
-def get_v2_summary(user_email: Optional[str] = None, is_demo: Optional[bool] = False) -> Dict[str, Any]:
-    """Home screen KPIs: 3 big numbers, plain English sentence, and Azure sample disclaimer."""
-    has_data, fleet_df, recs_dict, manager, _ = get_fleet_context(user_email, is_demo)
+def get_v2_summary(
+    is_demo: Optional[bool] = False,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    """Home screen KPIs: 3 big numbers, plain English sentence, and sample disclaimer."""
+    has_data, fleet_df, recs_dict, manager, _, rules, is_demo_mode = get_read_context(current_user, is_demo)
+    user_email = current_user["email"] if current_user else ""
 
     if not has_data or fleet_df.empty or manager is None:
         return {
@@ -447,16 +774,15 @@ def get_v2_summary(user_email: Optional[str] = None, is_demo: Optional[bool] = F
             "safe_items_count": 0,
             "has_data": False,
             "is_demo": False,
-            "user_email": user_email or "",
+            "user_email": user_email,
             "plain_english_sentence": "No cloud infrastructure connected yet. Upload telemetry or billing reports to start saving.",
             "banner_notice": "No cloud telemetry connected. Upload your AWS, Azure, or GCP data to get started.",
-            "preset": GLOBAL_RULES.get("preset", "Balanced"),
-            "mode": GLOBAL_RULES.get("mode", "Suggest only"),
-            "monthly_budget": GLOBAL_RULES.get("monthly_budget", 10000.0),
+            "preset": rules.get("preset", "Balanced"),
+            "mode": rules.get("mode", "Suggest only"),
+            "monthly_budget": rules.get("monthly_budget", 10000.0),
         }
 
     curr_cost = round(float(fleet_df["monthly_cost"].sum()), 2)
-
     recs = (
         list(manager.recommendations.values())
         if (manager and hasattr(manager, "recommendations") and isinstance(manager.recommendations, dict))
@@ -468,8 +794,11 @@ def get_v2_summary(user_email: Optional[str] = None, is_demo: Optional[bool] = F
     safe_count = len([r for r in pending_recs if r["risk_level"] == "Low" and not r.get("blocked_by_policy", False)])
 
     sentence = f"You could save about ${total_saving:,.2f} per month. {safe_count} items are safe to fix now."
-    is_demo_mode = is_demo_user(user_email, is_demo)
-    banner = "Demo data from a public Azure trace sample. Costs are assumed." if is_demo_mode else f"Active Cloud Fleet: {len(fleet_df)} resources normalized across cloud providers."
+    banner = (
+        "Demo data from a public Azure trace sample. Costs are assumed."
+        if is_demo_mode
+        else f"Active Cloud Fleet: {len(fleet_df)} resources normalized across cloud providers."
+    )
 
     return {
         "current_monthly_cost": curr_cost,
@@ -478,12 +807,12 @@ def get_v2_summary(user_email: Optional[str] = None, is_demo: Optional[bool] = F
         "safe_items_count": safe_count,
         "has_data": True,
         "is_demo": is_demo_mode,
-        "user_email": user_email or "",
+        "user_email": user_email,
         "plain_english_sentence": sentence,
         "banner_notice": banner,
-        "preset": GLOBAL_RULES.get("preset", "Balanced"),
-        "mode": GLOBAL_RULES.get("mode", "Suggest only"),
-        "monthly_budget": GLOBAL_RULES.get("monthly_budget", 10000.0),
+        "preset": rules.get("preset", "Balanced"),
+        "mode": rules.get("mode", "Suggest only"),
+        "monthly_budget": rules.get("monthly_budget", 10000.0),
     }
 
 
@@ -492,11 +821,11 @@ def get_v2_recommendations(
     sort_by: str = "default",
     risk: str = "all",
     environment: str = "all",
-    user_email: Optional[str] = None,
     is_demo: Optional[bool] = False,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ) -> List[Dict[str, Any]]:
     """Suggestions screen: plain English cards with evidence, risk, and filters."""
-    has_data, fleet_df, recs_dict, manager, _ = get_fleet_context(user_email, is_demo)
+    has_data, _, recs_dict, manager, _, _, _ = get_read_context(current_user, is_demo)
     if not has_data or manager is None:
         return []
 
@@ -506,18 +835,15 @@ def get_v2_recommendations(
         else (list(recs_dict.values()) if isinstance(recs_dict, dict) else list(recs_dict))
     )
 
-    # Filter by risk level
     if risk != "all":
         recs = [r for r in recs if r.get("risk_level", "").lower() == risk.lower()]
 
-    # Filter by environment
     if environment != "all":
         if environment.lower() == "production":
             recs = [r for r in recs if r.get("environment", "").lower() == "production"]
         elif environment.lower() in ["test", "non-production"]:
             recs = [r for r in recs if r.get("environment", "").lower() != "production"]
 
-    # Sorting
     if sort_by == "saves_most":
         recs.sort(key=lambda r: float(r.get("monthly_saving", 0)), reverse=True)
     elif sort_by == "lowest_risk":
@@ -528,39 +854,70 @@ def get_v2_recommendations(
 
 
 @app.post("/api/v2/recommendations/{rec_id}/approve")
-def approve_recommendation(rec_id: str) -> Dict[str, Any]:
-    """Approve a recommendation."""
-    ok, msg = GLOBAL_MANAGER.approve_recommendation(rec_id, actor="Cloud Operator")
+def approve_recommendation(
+    rec_id: str,
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Approve a recommendation within the authenticated user's session."""
+    session = get_user_session(current_user)
+    mgr = session.get("manager")
+    if mgr is None:
+        raise HTTPException(status_code=400, detail="No active fleet loaded for this account.")
+    actor = current_user.get("name") or current_user["email"]
+    ok, msg = mgr.approve_recommendation(rec_id, actor=actor)
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
-    return {"success": True, "message": msg, "recommendation": GLOBAL_MANAGER.recommendations.get(rec_id)}
+    return {"success": True, "message": msg, "recommendation": mgr.recommendations.get(rec_id)}
 
 
 @app.post("/api/v2/recommendations/{rec_id}/reject")
-def reject_recommendation(rec_id: str, payload: RejectPayload) -> Dict[str, Any]:
-    """Reject a recommendation."""
-    ok, msg = GLOBAL_MANAGER.reject_recommendation(rec_id, actor="Cloud Operator", reason=payload.reason or "Rejected")
+def reject_recommendation(
+    rec_id: str,
+    payload: RejectPayload,
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Reject a recommendation within the authenticated user's session."""
+    session = get_user_session(current_user)
+    mgr = session.get("manager")
+    if mgr is None:
+        raise HTTPException(status_code=400, detail="No active fleet loaded for this account.")
+    actor = current_user.get("name") or current_user["email"]
+    ok, msg = mgr.reject_recommendation(rec_id, actor=actor, reason=payload.reason or "Rejected")
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
-    return {"success": True, "message": msg, "recommendation": GLOBAL_MANAGER.recommendations.get(rec_id)}
+    return {"success": True, "message": msg, "recommendation": mgr.recommendations.get(rec_id)}
 
 
 @app.post("/api/v2/recommendations/approve-all-low-risk")
-def approve_all_low_risk() -> Dict[str, Any]:
-    """One-click batch approval for all low-risk, policy-passing items."""
+def approve_all_low_risk(
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """One-click batch approval for all low-risk, policy-passing items in user's session."""
+    session = get_user_session(current_user)
+    mgr = session.get("manager")
+    if mgr is None:
+        return {"success": True, "approved_count": 0}
     approved_count = 0
-    for r in list(GLOBAL_MANAGER.recommendations.values()):
+    actor = f"Quick Approve ({current_user.get('name') or current_user['email']})"
+    for r in list(mgr.recommendations.values()):
         if r.get("risk_level") == "Low" and r.get("status") == "Pending" and not r.get("blocked_by_policy", False):
-            ok, _ = GLOBAL_MANAGER.approve_recommendation(r["id"], actor="Quick Approve Low-Risk")
+            ok, _ = mgr.approve_recommendation(r["id"], actor=actor)
             if ok:
                 approved_count += 1
     return {"success": True, "approved_count": approved_count}
 
 
 @app.post("/api/v2/apply")
-def apply_approved_changes() -> Dict[str, Any]:
-    """Apply all approved recommendations with health check verification."""
-    recs_to_apply = [r for r in GLOBAL_MANAGER.recommendations.values() if r["status"] == "Approved"]
+def apply_approved_changes(
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Apply all approved recommendations in the authenticated user's session."""
+    session = get_user_session(current_user)
+    mgr = session.get("manager")
+    if mgr is None:
+        raise HTTPException(status_code=400, detail="No active fleet loaded for this account.")
+
+    recs_to_apply = [r for r in mgr.recommendations.values() if r["status"] == "Approved"]
     if not recs_to_apply:
         return {
             "success": False,
@@ -568,11 +925,12 @@ def apply_approved_changes() -> Dict[str, Any]:
             "applied_count": 0,
         }
 
+    actor = current_user.get("name") or current_user["email"]
     applied = []
     failed = []
     total_saved = 0.0
     for r in recs_to_apply:
-        ok, msg = GLOBAL_MANAGER.apply_recommendation(r["id"], actor="Cloud Operator")
+        ok, msg = mgr.apply_recommendation(r["id"], actor=actor)
         if ok:
             total_saved += float(r.get("monthly_saving", 0))
             applied.append({
@@ -597,7 +955,7 @@ def apply_approved_changes() -> Dict[str, Any]:
                 "latency_ms": 0.0,
                 "error_rate_pct": 0.0,
                 "verification": "No changes applied. Cloud fleet remained in original stable state.",
-            }
+            },
         }
 
     return {
@@ -611,19 +969,24 @@ def apply_approved_changes() -> Dict[str, Any]:
             "latency_ms": 12.4,
             "error_rate_pct": 0.0,
             "verification": "Post-change verification passed. All target capacities verified and stable.",
-        }
+        },
     }
 
 
 @app.post("/api/v2/undo")
-def undo_last_changes() -> Dict[str, Any]:
-    """One-click instant rollback for the most recently applied change."""
-    if not GLOBAL_MANAGER.applied_history:
+def undo_last_changes(
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """One-click instant rollback for the most recently applied change in user's session."""
+    session = get_user_session(current_user)
+    mgr = session.get("manager")
+    if mgr is None or not mgr.applied_history:
         return {"success": False, "message": "No applied changes available to undo."}
 
-    last = GLOBAL_MANAGER.applied_history[-1]
+    last = mgr.applied_history[-1]
     rec_id = last["rec_id"]
-    ok, msg = GLOBAL_MANAGER.rollback_recommendation(rec_id, actor="Cloud Operator", reason="User clicked Undo")
+    actor = current_user.get("name") or current_user["email"]
+    ok, msg = mgr.rollback_recommendation(rec_id, actor=actor, reason="User clicked Undo")
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
 
@@ -631,9 +994,12 @@ def undo_last_changes() -> Dict[str, Any]:
 
 
 @app.get("/api/v2/servers")
-def get_v2_servers(user_email: Optional[str] = None, is_demo: Optional[bool] = False) -> List[Dict[str, Any]]:
+def get_v2_servers(
+    is_demo: Optional[bool] = False,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> List[Dict[str, Any]]:
     """My Servers list with color status (Idle, Too big, Healthy, Overloaded)."""
-    has_data, fleet_df, _, _, _ = get_fleet_context(user_email, is_demo)
+    has_data, fleet_df, _, _, _, _, _ = get_read_context(current_user, is_demo)
     if not has_data or fleet_df.empty:
         return []
 
@@ -646,9 +1012,13 @@ def get_v2_servers(user_email: Optional[str] = None, is_demo: Optional[bool] = F
 
 
 @app.get("/api/v2/servers/{resource_id}")
-def get_v2_server_detail(resource_id: str, user_email: Optional[str] = None, is_demo: Optional[bool] = False) -> Dict[str, Any]:
+def get_v2_server_detail(
+    resource_id: str,
+    is_demo: Optional[bool] = False,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
     """Detail view for a server: usage history and 7-day forecast with uncertainty bands."""
-    has_data, fleet_df, _, _, telemetry_df = get_fleet_context(user_email, is_demo)
+    has_data, fleet_df, _, _, telemetry_df, _, _ = get_read_context(current_user, is_demo)
     if not has_data or fleet_df.empty:
         raise HTTPException(status_code=404, detail="No active fleet found for this account.")
 
@@ -661,9 +1031,8 @@ def get_v2_server_detail(resource_id: str, user_email: Optional[str] = None, is_
         if pd.isna(v):
             server_data[k] = None
 
-    fc = forecast_resource_demand(resource_id, telemetry_df if not telemetry_df.empty else GLOBAL_TELEMETRY, forecast_days=7)
-    # Get recent history
-    active_tel = telemetry_df if not telemetry_df.empty else GLOBAL_TELEMETRY
+    active_tel = telemetry_df if not telemetry_df.empty else DEMO_TELEMETRY_TEMPLATE
+    fc = forecast_resource_demand(resource_id, active_tel, forecast_days=7)
     hist_sub = active_tel[active_tel["resource_id"] == resource_id].tail(48)
     history_points = hist_sub.to_dict(orient="records")
 
@@ -681,102 +1050,125 @@ def get_v2_resource_forecast(resource_id: str, horizon: int = 24) -> Dict[str, A
 
 
 @app.post("/api/v2/what-if")
-def post_what_if_simulation(req: WhatIfRequest) -> Dict[str, Any]:
+def post_what_if_simulation(
+    req: WhatIfRequest,
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
     """Try a Change: predict utilization, cost difference, and safety verdict."""
-    res = evaluate_what_if(req.resource_id, req.target_size, GLOBAL_MANAGER.fleet_df, GLOBAL_RULES)
+    session = get_user_session(current_user)
+    mgr = session.get("manager")
+    fleet_df = mgr.fleet_df if mgr is not None else session["fleet_df"]
+    if fleet_df.empty:
+        raise HTTPException(status_code=404, detail="No active fleet loaded for this account.")
+    res = evaluate_what_if(req.resource_id, req.target_size, fleet_df, session["rules"])
     if "error" in res:
         raise HTTPException(status_code=404, detail=res["error"])
     return res
 
 
 @app.get("/api/v2/rules")
-def get_v2_rules() -> Dict[str, Any]:
-    """Get current policy configuration from rules.yaml."""
-    return GLOBAL_RULES
+def get_v2_rules(
+    is_demo: Optional[bool] = False,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    """Get policy configuration for the active user session (or demo defaults)."""
+    _, _, _, _, _, rules, _ = get_read_context(current_user, is_demo)
+    return rules
+
+
+def _apply_preset_thresholds(rules_target: Dict[str, Any], updated: Dict[str, Any]) -> Dict[str, Any]:
+    preset_name = updated.get("preset", rules_target.get("preset", "Balanced"))
+    policy_dict = dict(updated.get("policy") or {})
+
+    if preset_name == "Careful":
+        policy_dict.setdefault("safe_cpu_limit", 65.0)
+        policy_dict.setdefault("idle_cpu_threshold", 5.0)
+        policy_dict.setdefault("overprov_cpu_threshold", 20.0)
+        policy_dict.setdefault("protect_production", True)
+        policy_dict.setdefault("max_changes_per_run", 3)
+    elif preset_name == "Aggressive":
+        policy_dict.setdefault("safe_cpu_limit", 85.0)
+        policy_dict.setdefault("idle_cpu_threshold", 15.0)
+        policy_dict.setdefault("overprov_cpu_threshold", 40.0)
+        policy_dict.setdefault("protect_production", False)
+        policy_dict.setdefault("max_changes_per_run", 10)
+    elif preset_name == "Balanced":
+        policy_dict.setdefault("safe_cpu_limit", 75.0)
+        policy_dict.setdefault("idle_cpu_threshold", 10.0)
+        policy_dict.setdefault("overprov_cpu_threshold", 30.0)
+        policy_dict.setdefault("protect_production", True)
+        policy_dict.setdefault("max_changes_per_run", 5)
+
+    merged = copy.deepcopy(rules_target)
+    for k, v in updated.items():
+        if k == "policy":
+            continue
+        if isinstance(v, dict) and k in merged and isinstance(merged[k], dict):
+            merged[k].update(v)
+        else:
+            merged[k] = v
+    merged.setdefault("policy", {}).update(policy_dict)
+    return merged
 
 
 @app.post("/api/v2/rules")
-def post_v2_rules(updated: Dict[str, Any]) -> Dict[str, Any]:
-    """Update policy rules and regenerate recommendations."""
-    global GLOBAL_RULES, GLOBAL_RECOMMENDATIONS, GLOBAL_MANAGER
+def post_v2_rules(
+    updated: Dict[str, Any],
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Update policy rules for the authenticated user's session (admin may persist globally)."""
+    session = get_user_session(current_user)
+    new_rules = _apply_preset_thresholds(session["rules"], updated)
+    session["rules"] = new_rules
 
-    preset_name = updated.get("preset", GLOBAL_RULES.get("preset", "Balanced"))
-    policy_dict = updated.setdefault("policy", {})
+    if current_user.get("is_admin"):
+        GLOBAL_RULES.update(copy.deepcopy(new_rules))
+        save_rules(GLOBAL_RULES)
 
-    # Preset thresholds
-    if preset_name == "Careful":
-        policy_dict["safe_cpu_limit"] = 65.0
-        policy_dict["idle_cpu_threshold"] = 5.0
-        policy_dict["overprov_cpu_threshold"] = 20.0
-        policy_dict["protect_production"] = True
-        policy_dict["max_changes_per_run"] = 3
-    elif preset_name == "Aggressive":
-        policy_dict["safe_cpu_limit"] = 85.0
-        policy_dict["idle_cpu_threshold"] = 15.0
-        policy_dict["overprov_cpu_threshold"] = 40.0
-        policy_dict["protect_production"] = False
-        policy_dict["max_changes_per_run"] = 10
-    elif preset_name == "Balanced":
-        policy_dict["safe_cpu_limit"] = 75.0
-        policy_dict["idle_cpu_threshold"] = 10.0
-        policy_dict["overprov_cpu_threshold"] = 30.0
-        policy_dict["protect_production"] = True
-        policy_dict["max_changes_per_run"] = 5
+    if session.get("manager") is not None and not session["fleet_df"].empty:
+        old_history = session["manager"].applied_history
+        new_recs = generate_recommendations(session["manager"].fleet_df, new_rules)
+        new_mgr = FleetExecutionManager(session["manager"].fleet_df, new_recs, new_rules, GLOBAL_LOGGER)
+        new_mgr.applied_history = old_history
+        session["recommendations"] = new_recs
+        session["manager"] = new_mgr
 
-    # Merge updates
-    for k, v in updated.items():
-        if isinstance(v, dict) and k in GLOBAL_RULES and isinstance(GLOBAL_RULES[k], dict):
-            GLOBAL_RULES[k].update(v)
-        else:
-            GLOBAL_RULES[k] = v
-
-    save_rules(GLOBAL_RULES)
-
-    old_history = GLOBAL_MANAGER.applied_history
-    GLOBAL_RECOMMENDATIONS = generate_recommendations(GLOBAL_MANAGER.fleet_df, GLOBAL_RULES)
-    GLOBAL_MANAGER = FleetExecutionManager(
-        GLOBAL_MANAGER.fleet_df, GLOBAL_RECOMMENDATIONS, GLOBAL_RULES, GLOBAL_LOGGER
-    )
-    GLOBAL_MANAGER.applied_history = old_history
-
-    return {"success": True, "rules": GLOBAL_RULES}
+    return {"success": True, "rules": new_rules}
 
 
 @app.post("/api/v2/guided-start")
-def post_v2_guided_start(req: GuidedStartRequest) -> Dict[str, Any]:
-    """Configure 3-step guided tour choices."""
-    global GLOBAL_RULES, GLOBAL_RECOMMENDATIONS, GLOBAL_MANAGER
-    GLOBAL_RULES["preset"] = req.preset
-    GLOBAL_RULES["mode"] = req.mode
+def post_v2_guided_start(
+    req: GuidedStartRequest,
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Configure 3-step guided tour choices for the authenticated user's session."""
+    session = get_user_session(current_user)
+    updated = {
+        "preset": req.preset,
+        "mode": req.mode,
+    }
+    new_rules = _apply_preset_thresholds(session["rules"], updated)
+    session["rules"] = new_rules
 
-    pol = GLOBAL_RULES.setdefault("policy", {})
-    if req.preset == "Careful":
-        pol["safe_cpu_limit"] = 65.0
-        pol["idle_cpu_threshold"] = 5.0
-        pol["protect_production"] = True
-    elif req.preset == "Aggressive":
-        pol["safe_cpu_limit"] = 85.0
-        pol["idle_cpu_threshold"] = 15.0
-        pol["protect_production"] = False
-    else:
-        pol["safe_cpu_limit"] = 75.0
-        pol["idle_cpu_threshold"] = 10.0
-        pol["protect_production"] = True
-
-    save_rules(GLOBAL_RULES)
-    old_history = GLOBAL_MANAGER.applied_history
-    GLOBAL_RECOMMENDATIONS = generate_recommendations(GLOBAL_MANAGER.fleet_df, GLOBAL_RULES)
-    GLOBAL_MANAGER = FleetExecutionManager(
-        GLOBAL_MANAGER.fleet_df, GLOBAL_RECOMMENDATIONS, GLOBAL_RULES, GLOBAL_LOGGER
-    )
-    GLOBAL_MANAGER.applied_history = old_history
+    if session.get("manager") is not None and not session["fleet_df"].empty:
+        old_history = session["manager"].applied_history
+        new_recs = generate_recommendations(session["manager"].fleet_df, new_rules)
+        new_mgr = FleetExecutionManager(session["manager"].fleet_df, new_recs, new_rules, GLOBAL_LOGGER)
+        new_mgr.applied_history = old_history
+        session["recommendations"] = new_recs
+        session["manager"] = new_mgr
 
     return {"success": True, "message": f"Saved {req.preset} preset in {req.mode} mode."}
 
 
 @app.get("/api/v2/history")
-def get_v2_history() -> List[Dict[str, Any]]:
-    """Audit trail timeline of all suggestions, approvals, applies, and undo rollbacks."""
+def get_v2_history(
+    is_demo: Optional[bool] = False,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> List[Dict[str, Any]]:
+    """Audit trail timeline of suggestions, approvals, applies, and undo rollbacks."""
+    if current_user is None and not is_demo:
+        raise HTTPException(status_code=401, detail="Authentication required.")
     df = GLOBAL_LOGGER.get_logs()
     if df.empty:
         return []
@@ -784,8 +1176,13 @@ def get_v2_history() -> List[Dict[str, Any]]:
 
 
 @app.get("/api/v2/history/export")
-def export_v2_history():
+def export_v2_history(
+    is_demo: Optional[bool] = False,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
     """Export audit log as CSV."""
+    if current_user is None and not is_demo:
+        raise HTTPException(status_code=401, detail="Authentication required.")
     df = GLOBAL_LOGGER.get_logs()
     csv_text = df.to_csv(index=False)
     return Response(
@@ -795,25 +1192,12 @@ def export_v2_history():
     )
 
 
-class LoadSampleRequest(BaseModel):
-    user_email: Optional[str] = None
-
-
-class ClearDataRequest(BaseModel):
-    user_email: Optional[str] = None
-
-
 @app.post("/api/v2/upload-data")
 async def post_v2_upload_data(
     file: UploadFile = File(...),
-    user_email: Optional[str] = Form(None),
-    is_demo: Optional[bool] = Form(False),
+    current_user: Dict[str, Any] = Depends(require_current_user),
 ) -> Dict[str, Any]:
-    """Upload, validate, clean, and normalize multi-cloud data across AWS, Azure, and GCP.
-    Supports CSV, Excel (.xlsx), and JSON formats with automatic 7-dimension canonical normalization.
-    """
-    global GLOBAL_FLEET, GLOBAL_TELEMETRY, GLOBAL_RECOMMENDATIONS, GLOBAL_MANAGER, USER_SESSIONS
-
+    """Upload, validate, clean, and normalize multi-cloud data for the authenticated user."""
     contents = await file.read()
     if not contents:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
@@ -827,37 +1211,25 @@ async def post_v2_upload_data(
         raise HTTPException(status_code=400, detail="No valid resource records found in uploaded file.")
 
     try:
-        new_fleet_df, new_telemetry_df, summary = CloudDataNormalizer.normalize_dataset(raw_records, filename=file.filename)
+        new_fleet_df, new_telemetry_df, summary = CloudDataNormalizer.normalize_dataset(
+            raw_records, filename=file.filename
+        )
     except ValueError as ve:
-        # Non-cloud dataset or validation rejection
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error normalizing data: {str(e)}")
 
-    # Generate recommendations for this newly ingested fleet
-    new_recs = generate_recommendations(new_fleet_df, GLOBAL_RULES)
-    new_mgr = FleetExecutionManager(new_fleet_df, new_recs, GLOBAL_RULES, GLOBAL_LOGGER)
+    session = get_user_session(current_user)
+    active_rules = session["rules"]
+    new_recs = generate_recommendations(new_fleet_df, active_rules)
+    new_mgr = FleetExecutionManager(new_fleet_df, new_recs, active_rules, GLOBAL_LOGGER)
 
-    # Store for specific user if authenticated real user
-    if user_email and not is_demo_user(user_email, is_demo):
-        email_clean = user_email.strip().lower()
-        USER_SESSIONS[email_clean] = {
-            "fleet_df": new_fleet_df,
-            "telemetry_df": new_telemetry_df,
-            "recommendations": new_recs,
-            "manager": new_mgr,
-            "has_uploaded_data": True,
-        }
+    session["fleet_df"] = new_fleet_df
+    session["telemetry_df"] = new_telemetry_df
+    session["recommendations"] = new_recs
+    session["manager"] = new_mgr
+    session["has_uploaded_data"] = True
 
-    # Update active engine fleet and monitoring telemetry
-    GLOBAL_FLEET = new_fleet_df
-    GLOBAL_TELEMETRY = new_telemetry_df
-    GLOBAL_RECOMMENDATIONS = new_recs
-    old_history = GLOBAL_MANAGER.applied_history
-    GLOBAL_MANAGER = new_mgr
-    GLOBAL_MANAGER.applied_history = old_history
-
-    # Log audit event with cleaning report
     provider_names = ", ".join([f"{k} ({v})" for k, v in summary.get("cloud_providers", {}).items()])
     GLOBAL_LOGGER.log_event(
         event_type="DATA_INGESTION",
@@ -866,7 +1238,7 @@ async def post_v2_upload_data(
         current_size="heterogeneous",
         target_size=f"{summary['total_resources']} canonical resources",
         monthly_saving=0.0,
-        actor=user_email or "operator",
+        actor=current_user["email"],
         reason=f"Ingested {file.filename} [{file_format}]: {summary['total_resources']} resources across {provider_names}. {summary.get('cleaning_summary', '')}",
         verification_status="VERIFIED_SAFE",
     )
@@ -884,22 +1256,20 @@ async def post_v2_upload_data(
 
 
 @app.post("/api/v2/load-sample")
-def post_v2_load_sample(req: LoadSampleRequest) -> Dict[str, Any]:
-    """Allows an actual user to load the sample demo fleet into their workspace to preview features."""
-    global USER_SESSIONS
+def post_v2_load_sample(
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Load the sample multi-cloud fleet into the authenticated user's isolated session."""
+    session = get_user_session(current_user)
     sample_fleet, sample_telemetry = generate_multi_cloud_sample_fleet()
-    sample_recs = generate_recommendations(sample_fleet, GLOBAL_RULES)
-    sample_mgr = FleetExecutionManager(sample_fleet, sample_recs, GLOBAL_RULES, GLOBAL_LOGGER)
+    sample_recs = generate_recommendations(sample_fleet, session["rules"])
+    sample_mgr = FleetExecutionManager(sample_fleet, sample_recs, session["rules"], GLOBAL_LOGGER)
 
-    if req.user_email:
-        email_clean = req.user_email.strip().lower()
-        USER_SESSIONS[email_clean] = {
-            "fleet_df": sample_fleet,
-            "telemetry_df": sample_telemetry,
-            "recommendations": sample_recs,
-            "manager": sample_mgr,
-            "has_uploaded_data": True,
-        }
+    session["fleet_df"] = sample_fleet
+    session["telemetry_df"] = sample_telemetry
+    session["recommendations"] = sample_recs
+    session["manager"] = sample_mgr
+    session["has_uploaded_data"] = True
 
     return {
         "success": True,
@@ -909,18 +1279,11 @@ def post_v2_load_sample(req: LoadSampleRequest) -> Dict[str, Any]:
 
 
 @app.post("/api/v2/clear-data")
-def post_v2_clear_data(req: ClearDataRequest) -> Dict[str, Any]:
-    """Allows an actual user to clear their uploaded data back to the clean empty state."""
-    global USER_SESSIONS
-    if req.user_email:
-        email_clean = req.user_email.strip().lower()
-        USER_SESSIONS[email_clean] = {
-            "has_uploaded_data": False,
-            "fleet_df": pd.DataFrame(),
-            "telemetry_df": pd.DataFrame(),
-            "recommendations": {},
-            "manager": None,
-        }
+def post_v2_clear_data(
+    current_user: Dict[str, Any] = Depends(require_current_user),
+) -> Dict[str, Any]:
+    """Clear uploaded fleet data for the authenticated user back to an empty workspace."""
+    USER_SESSIONS[current_user["email"]] = _create_empty_user_session()
     return {"success": True, "message": "Fleet data cleared successfully."}
 
 
@@ -930,7 +1293,10 @@ def get_sample_file(filename: str):
     allowed_files = {
         "multi_cloud_fleet_sample.csv": ("data/samples/multi_cloud_fleet_sample.csv", "text/csv"),
         "multi_cloud_fleet_sample.json": ("data/samples/multi_cloud_fleet_sample.json", "application/json"),
-        "multi_cloud_fleet_sample.xlsx": ("data/samples/multi_cloud_fleet_sample.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        "multi_cloud_fleet_sample.xlsx": (
+            "data/samples/multi_cloud_fleet_sample.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
     }
 
     if filename not in allowed_files:
@@ -953,5 +1319,3 @@ def get_sample_file(filename: str):
 # Mount frontend static directory if present
 if os.path.exists("frontend"):
     app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
-
-

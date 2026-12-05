@@ -6,10 +6,14 @@ WORKDIR /app
 COPY requirements-prod.txt .
 RUN pip install --no-cache-dir -r requirements-prod.txt
 
-# Copy backend API, models, frontend dashboard, and results
+# Copy backend API, rules, models, data, and frontend dashboard
 COPY api/ api/
 COPY agents/ agents/
 COPY simulator/ simulator/
+COPY rules.yaml .
+COPY models/ models/
+COPY data/processed/ data/processed/
+COPY data/samples/ data/samples/
 COPY data/results/ data/results/
 COPY outputs/ outputs/
 COPY frontend/ frontend/

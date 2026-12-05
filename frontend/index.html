@@ -6,45 +6,8 @@
   <title>CloudOptimizer — Autonomous Cloud Cost &amp; Performance Autopilot</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
 
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            cream: {
-              50: '#fdfcf9',
-              100: '#fbf9f5',
-              200: '#f5f0e6',
-              300: '#ece4d5',
-              400: '#dfd4c0',
-              500: '#cec0a8',
-            },
-            sage: {
-              50: '#f0fdf4',
-              100: '#dcfce7',
-              200: '#bbf7d0',
-              300: '#86efac',
-              400: '#4ade80',
-              500: '#22c55e',
-              600: '#16a34a',
-              700: '#15803d',
-              800: '#166534',
-              900: '#14532d',
-            },
-            forest: {
-              900: '#0f241d',
-              950: '#081712',
-            }
-          },
-          fontFamily: {
-            sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-          }
-        }
-      }
-    }
-  </script>
+  <!-- Compiled Static Stylesheet (No Production CDN) -->
+  <link rel="stylesheet" href="styles.css">
 
   <!-- Google Fonts Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -55,110 +18,13 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- SheetJS for client-side Excel (.xlsx/.xls) and CSV parsing -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Lucide Icons (Version-Pinned) -->
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 
   <!-- Firebase App, Auth, and Storage SDKs (Compat v10) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
-
-  <style>
-    body {
-      font-family: 'Inter', sans-serif;
-      background-color: #fbf9f5;
-      color: #1e293b;
-      overflow-x: hidden;
-    }
-    code, pre {
-      font-family: 'JetBrains Mono', monospace;
-    }
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #f5f0e6; }
-    ::-webkit-scrollbar-thumb { background: #d7cdbd; border-radius: 4px; }
-    ::-webkit-scrollbar-thumb:hover { background: #beaf9b; }
-
-    ::selection {
-      background-color: #d1fae5;
-      color: #064e3b;
-    }
-
-    .glow-sage {
-      box-shadow: 0 4px 18px -2px rgba(22, 163, 74, 0.18);
-    }
-    .card-beige {
-      background: #ffffff;
-      border: 1px solid #ede7db;
-      box-shadow: 0 2px 10px -2px rgba(45, 55, 72, 0.04);
-      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
-    }
-    .card-beige:hover {
-      border-color: #dcd3c3;
-    }
-
-    .btn-lift {
-      transition: transform 0.18s ease, box-shadow 0.18s ease;
-    }
-    .btn-lift:hover {
-      transform: translateY(-1.5px);
-    }
-    .btn-lift:active {
-      transform: translateY(0.5px) scale(0.98);
-    }
-
-    @keyframes popInModal {
-      0% { opacity: 0; transform: scale(0.9) translateY(20px); }
-      60% { opacity: 1; transform: scale(1.02) translateY(-4px); }
-      100% { opacity: 1; transform: scale(1) translateY(0); }
-    }
-    .animate-pop-modal {
-      animation: popInModal 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-    }
-
-    @keyframes pageFadeSlide {
-      0% { opacity: 0; transform: translateY(8px); }
-      100% { opacity: 1; transform: translateY(0); }
-    }
-    .animate-page-enter {
-      animation: pageFadeSlide 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-
-    /* Small tooltip helper */
-    .tip-pill {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 15px;
-      height: 15px;
-      font-size: 10px;
-      font-weight: 700;
-      border-radius: 9999px;
-      background-color: #ece4d5;
-      color: #64748b;
-      cursor: help;
-      margin-left: 3px;
-      vertical-align: middle;
-      transition: all 0.15s ease;
-    }
-    .tip-pill:hover {
-      background-color: #22c55e;
-      color: #ffffff;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      *, ::before, ::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
-      }
-      .animate-pop-modal, .animate-page-enter {
-        opacity: 1 !important;
-        transform: none !important;
-        animation: none !important;
-      }
-    }
-  </style>
 </head>
 <body class="min-h-screen flex flex-col antialiased bg-cream-100 text-slate-800">
 
@@ -222,9 +88,9 @@
         </p>
         <div class="pt-1 flex flex-wrap items-center gap-2">
           <span class="text-[11px] font-semibold text-slate-500">Download supported template:</span>
-          <a href="/api/v2/samples/multi_cloud_fleet_sample.csv" download class="px-2.5 py-1 rounded-lg bg-white hover:bg-sage-600 hover:text-white font-mono text-[10px] font-bold border border-cream-300 transition">.CSV</a>
-          <a href="/api/v2/samples/multi_cloud_fleet_sample.xlsx" download class="px-2.5 py-1 rounded-lg bg-white hover:bg-sage-600 hover:text-white font-mono text-[10px] font-bold border border-cream-300 transition">.XLSX (Excel)</a>
-          <a href="/api/v2/samples/multi_cloud_fleet_sample.json" download class="px-2.5 py-1 rounded-lg bg-white hover:bg-sage-600 hover:text-white font-mono text-[10px] font-bold border border-cream-300 transition">.JSON</a>
+          <a href="./samples/multi_cloud_fleet_sample.csv" download class="px-2.5 py-1 rounded-lg bg-white hover:bg-sage-600 hover:text-white font-mono text-[10px] font-bold border border-cream-300 transition">.CSV</a>
+          <a href="./samples/multi_cloud_fleet_sample.xlsx" download class="px-2.5 py-1 rounded-lg bg-white hover:bg-sage-600 hover:text-white font-mono text-[10px] font-bold border border-cream-300 transition">.XLSX (Excel)</a>
+          <a href="./samples/multi_cloud_fleet_sample.json" download class="px-2.5 py-1 rounded-lg bg-white hover:bg-sage-600 hover:text-white font-mono text-[10px] font-bold border border-cream-300 transition">.JSON</a>
         </div>
       </div>
 
@@ -585,6 +451,10 @@
       <!-- Security & Password Changes -->
       <div class="space-y-3 pt-3 border-t border-cream-200">
         <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider">Security &amp; Password</h4>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Current Password (required only when changing password)</label>
+          <input type="password" id="prof-input-currpass" placeholder="Enter current password" class="w-full bg-cream-50 border border-cream-300 rounded-xl px-3 py-2 text-xs text-slate-800 outline-none focus:ring-2 focus:ring-sage-500">
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
@@ -778,7 +648,7 @@
         <!-- Subheadline -->
         <p class="max-w-3xl mx-auto text-base sm:text-lg text-slate-600 leading-relaxed font-normal">
           Cloud inefficiencies arise from over-provisioning, zombie idle machines running 24/7, and reactive autoscaling lag. 
-          Our closed-loop system pairs <strong>supervised demand forecasting</strong> with <strong>machine learning optimization</strong> to cut cloud spend by <strong>21.8%</strong> with guaranteed <strong>99.01% SLA compliance</strong>.
+          Our closed-loop system pairs <strong>supervised demand forecasting</strong> with <strong>machine learning optimization</strong> to cut cloud spend by <strong>35.5%</strong> in the live demo (<strong>26.96%</strong> on the 300-VM Azure trace) with <strong>99.01%+ SLA compliance</strong>.
         </p>
 
         <!-- CTA Action Buttons -->
@@ -796,9 +666,9 @@
         <!-- Live Metrics Strip -->
         <div class="pt-8 max-w-4xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-3 text-left">
           <div class="card-beige p-4 rounded-2xl">
-            <span class="text-xs text-slate-500 font-medium uppercase tracking-wider block">Cost Reduction</span>
-            <span class="text-2xl font-extrabold text-sage-700 mt-1 block">21.78%</span>
-            <span class="text-[11px] text-slate-500">Net verified spend savings</span>
+            <span class="text-xs text-slate-500 font-medium uppercase tracking-wider block">Demo Cost Reduction</span>
+            <span class="text-2xl font-extrabold text-sage-700 mt-1 block">35.5%</span>
+            <span class="text-[11px] text-slate-500">$579.24/mo cut (26.96% Azure trace)</span>
           </div>
           <div class="card-beige p-4 rounded-2xl">
             <span class="text-xs text-slate-500 font-medium uppercase tracking-wider block">SLA Compliance</span>
@@ -807,8 +677,8 @@
           </div>
           <div class="card-beige p-4 rounded-2xl">
             <span class="text-xs text-slate-500 font-medium uppercase tracking-wider block">Forecast Accuracy</span>
-            <span class="text-2xl font-extrabold text-sage-700 mt-1 block">4.85%</span>
-            <span class="text-[11px] text-slate-500">LightGBM MAPE score</span>
+            <span class="text-2xl font-extrabold text-sage-700 mt-1 block">92.96%</span>
+            <span class="text-[11px] text-slate-500">LightGBM (7.04% sMAPE error)</span>
           </div>
           <div class="card-beige p-4 rounded-2xl">
             <span class="text-xs text-slate-500 font-medium uppercase tracking-wider block">IaC Automation</span>
@@ -948,9 +818,9 @@
       <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
         <p>&copy; 2026 CloudOptimizer. All rights reserved.</p>
         <div class="flex items-center gap-4 font-semibold text-slate-600">
-          <a href="javascript:void(0)" class="hover:text-sage-700">Docs</a>
-          <a href="javascript:void(0)" class="hover:text-sage-700">Privacy</a>
-          <a href="javascript:void(0)" class="hover:text-sage-700">Contact</a>
+          <a href="./docs.html" class="hover:text-sage-700">Docs</a>
+          <a href="./privacy.html" class="hover:text-sage-700">Privacy</a>
+          <a href="./contact.html" class="hover:text-sage-700">Contact</a>
         </div>
       </div>
     </footer>
@@ -1039,7 +909,7 @@
     </aside>
 
     <!-- MAIN DASHBOARD CONTENT AREA -->
-    <main class="flex-1 p-4 sm:p-6 lg:p-8 xl:p-10 overflow-y-auto pb-24 lg:pb-12 min-w-0 w-full">
+    <main class="flex-1 p-4 sm:p-6 lg:p-8 xl:p-10 overflow-y-auto pb-28 lg:pb-24 min-w-0 w-full">
 
       <!-- ========================================================================= -->
       <!-- 1. HOME: YOUR SAVINGS AT A GLANCE -->
@@ -1082,9 +952,9 @@
               </div>
               <div class="flex items-center gap-1.5 text-xs">
                 <span class="text-slate-500 font-medium">Download sample:</span>
-                <a href="/api/v2/samples/multi_cloud_fleet_sample.csv" download class="px-2 py-0.5 rounded bg-cream-200 hover:bg-sage-600 hover:text-white font-mono font-semibold transition">.CSV</a>
-                <a href="/api/v2/samples/multi_cloud_fleet_sample.xlsx" download class="px-2 py-0.5 rounded bg-cream-200 hover:bg-sage-600 hover:text-white font-mono font-semibold transition">.XLSX</a>
-                <a href="/api/v2/samples/multi_cloud_fleet_sample.json" download class="px-2 py-0.5 rounded bg-cream-200 hover:bg-sage-600 hover:text-white font-mono font-semibold transition">.JSON</a>
+                <a href="./samples/multi_cloud_fleet_sample.csv" download class="px-2 py-0.5 rounded bg-cream-200 hover:bg-sage-600 hover:text-white font-mono font-semibold transition">.CSV</a>
+                <a href="./samples/multi_cloud_fleet_sample.xlsx" download class="px-2 py-0.5 rounded bg-cream-200 hover:bg-sage-600 hover:text-white font-mono font-semibold transition">.XLSX</a>
+                <a href="./samples/multi_cloud_fleet_sample.json" download class="px-2 py-0.5 rounded bg-cream-200 hover:bg-sage-600 hover:text-white font-mono font-semibold transition">.JSON</a>
               </div>
             </div>
 
@@ -1204,7 +1074,7 @@
                   <p class="text-[11px] text-slate-500 mt-0.5">Historical monthly spend vs. Autonomous ML-Optimized trajectory</p>
                 </div>
                 <div class="flex items-center gap-2">
-                  <span id="home-chart-reduction-pill" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">-26.96% Spend</span>
+                  <span id="home-chart-reduction-pill" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">-35.5% Spend</span>
                 </div>
               </div>
 
@@ -1212,15 +1082,15 @@
               <div class="grid grid-cols-3 gap-2 text-center text-xs">
                 <div class="p-2.5 rounded-xl bg-white/70 border border-cream-200">
                   <span class="text-[10px] uppercase font-bold text-slate-400 block">Baseline Spend</span>
-                  <span id="chart-stat-baseline" class="font-extrabold text-slate-800 text-xs sm:text-sm font-mono">$827.96</span>
+                  <span id="chart-stat-baseline" class="font-extrabold text-slate-800 text-xs sm:text-sm font-mono">$1630.38</span>
                 </div>
                 <div class="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
                   <span class="text-[10px] uppercase font-bold text-emerald-700 block">Optimized Cost</span>
-                  <span id="chart-stat-optimized" class="font-extrabold text-emerald-700 text-xs sm:text-sm font-mono">$348.72</span>
+                  <span id="chart-stat-optimized" class="font-extrabold text-emerald-700 text-xs sm:text-sm font-mono">$1051.14</span>
                 </div>
                 <div class="p-2.5 rounded-xl bg-white/70 border border-cream-200">
                   <span class="text-[10px] uppercase font-bold text-slate-400 block">Net Monthly Cut</span>
-                  <span id="chart-stat-savings" class="font-extrabold text-slate-900 text-xs sm:text-sm font-mono">+$479.24</span>
+                  <span id="chart-stat-savings" class="font-extrabold text-slate-900 text-xs sm:text-sm font-mono">+$579.24</span>
                 </div>
               </div>
 
@@ -1672,11 +1542,16 @@
       <!-- ========================================================================= -->
       <!-- 6. SETTINGS -->
       <!-- ========================================================================= -->
-      <section id="view-settings" class="tab-view space-y-6 hidden">
+      <section id="view-settings" class="tab-view space-y-6 hidden pb-16">
         
-        <div>
-          <h2 class="text-xl font-bold text-slate-900">Settings &amp; Rules</h2>
-          <p class="text-xs text-slate-500 mt-0.5">Configure your optimization style and safety guardrails. All values are saved to <code class="bg-cream-200 px-1 py-0.5 rounded text-[11px]">rules.yaml</code>.</p>
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Settings &amp; Rules</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Configure your optimization style and safety guardrails. All values are saved to <code class="bg-cream-200 px-1 py-0.5 rounded text-[11px]">rules.yaml</code>.</p>
+          </div>
+          <button type="button" onclick="saveAllSettings()" class="btn-lift px-5 py-2.5 rounded-2xl bg-sage-600 hover:bg-sage-700 text-white font-bold text-xs shadow-md glow-sage shrink-0">
+            Save Settings to rules.yaml
+          </button>
         </div>
 
         <!-- User Account & Firebase Cloud Integration Card -->
@@ -1826,10 +1701,11 @@
           </div>
         </div>
 
-        <div class="flex items-center justify-end">
-          <button onclick="saveAllSettings()" class="btn-lift px-6 py-2.5 rounded-2xl bg-sage-600 hover:bg-sage-700 text-white font-bold text-xs shadow-md glow-sage">
+        <div class="flex flex-wrap items-center justify-between gap-4 pb-8">
+          <button type="button" onclick="saveAllSettings()" class="btn-lift px-6 py-2.5 rounded-2xl bg-sage-600 hover:bg-sage-700 text-white font-bold text-xs shadow-md glow-sage">
             Save Settings to rules.yaml
           </button>
+          <p class="text-[11px] text-slate-500">Settings sync to the FastAPI backend when connected, or local browser storage in static mode.</p>
         </div>
 
       </section>
@@ -1845,10 +1721,10 @@
             <p class="text-xs text-slate-500 mt-0.5">Tamper-evident audit log of what was suggested, approved, applied, and undone.</p>
           </div>
 
-          <a href="/api/v2/history/export" download="cloud_optimizer_audit_log.csv" class="btn-lift px-4 py-2 rounded-xl bg-white hover:bg-cream-200 text-slate-800 border border-cream-300 font-semibold text-xs shadow-xs transition flex items-center gap-1.5">
+          <button type="button" onclick="exportHistoryCsv()" class="btn-lift px-4 py-2 rounded-xl bg-white hover:bg-cream-200 text-slate-800 border border-cream-300 font-semibold text-xs shadow-xs transition flex items-center gap-1.5">
             <i data-lucide="download" class="w-4 h-4 text-sage-600"></i>
             <span>Export CSV</span>
-          </a>
+          </button>
         </div>
 
         <!-- History Table Card -->
@@ -1919,16 +1795,39 @@
       return '';
     }
     let API = getApiBase();
+    let backendConnected = false;
     let currentTab = 'home';
     let currentPage = 'landing';
     let wizardCurrentStep = 1;
     let cachedRecommendations = [];
     let cachedServers = [];
     let cachedRules = {};
+    let cachedHistoryLogs = [];
     let forecastChartInstance = null;
     let homeSpendTrendChartInstance = null;
     let homeUsageForecastChartInstance = null;
     let confirmCallback = null;
+
+    function getAuthHeaders(extra = {}) {
+      const headers = { ...extra };
+      if (currentUser && currentUser.token) {
+        headers['Authorization'] = `Bearer ${currentUser.token}`;
+      }
+      return headers;
+    }
+
+    async function fetchJsonSafe(url, options = {}) {
+      const res = await fetch(url, {
+        ...options,
+        headers: getAuthHeaders(options.headers || {}),
+      });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) {
+        throw new Error('Non-JSON response received from ' + url);
+      }
+      const data = await res.json();
+      return { res, data };
+    }
 
     // View Routing (landing | dashboard)
     function navigateTo(page) {
@@ -1976,15 +1875,17 @@
     let firebaseAuth = null;
     let firebaseStorage = null;
 
-    const DEFAULT_ADMIN_USER = {
+    const DEFAULT_DEMO_USER = {
       isLoggedIn: true,
-      name: "Cloud Administrator",
-      email: "admin@cloudopt.ai",
-      role: "Lead Cloud Architect",
-      organization: "Enterprise Cloud Operations",
+      name: "Demo Operator",
+      email: "demo@cloudopt.ai",
+      role: "Demo Viewer",
+      organization: "CloudOptimizer Demo Sandbox",
       photoURL: "",
       provider: "demo",
       isDemo: true,
+      isAdmin: false,
+      token: "",
       hasUploadedData: true,
       preferences: {
         email_alerts_high_risk: true,
@@ -2002,6 +1903,8 @@
       photoURL: "",
       provider: "none",
       isDemo: false,
+      isAdmin: false,
+      token: "",
       hasUploadedData: false,
       preferences: {
         email_alerts_high_risk: false,
@@ -2279,37 +2182,38 @@
 
       try {
         if (authMode === 'login') {
-          if (window.firebase && firebase.auth && firebaseAuth) {
-            try {
-              const res = await firebaseAuth.signInWithEmailAndPassword(email, password);
-              currentUser.name = res.user.displayName || name;
-              currentUser.email = res.user.email;
-              currentUser.photoURL = res.user.photoURL || '';
-            } catch (fbErr) {
-              const resp = await fetch('/api/auth/login', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, password })
-              });
-              const data = await resp.json();
-              if (data.user) {
-                currentUser.name = data.user.name;
-                currentUser.email = data.user.email;
-                currentUser.role = data.user.role;
-              }
-            }
-          } else {
-            const resp = await fetch('/api/auth/login', {
+          let authenticated = false;
+          if (backendConnected) {
+            const resp = await fetch(`${API}/api/auth/login`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ email, password })
             });
-            const data = await resp.json();
-            if (data.user) {
+            const ct = (resp.headers.get('content-type') || '').toLowerCase();
+            const data = ct.includes('application/json') ? await resp.json() : {};
+            if (!resp.ok) {
+              throw new Error(data.detail || 'Invalid email or password.');
+            }
+            if (data.user && data.token) {
               currentUser.name = data.user.name;
               currentUser.email = data.user.email;
               currentUser.role = data.user.role;
+              currentUser.isAdmin = Boolean(data.user.is_admin);
+              currentUser.token = data.token;
+              authenticated = true;
             }
+          } else if (window.firebase && firebase.auth && firebaseAuth) {
+            const res = await firebaseAuth.signInWithEmailAndPassword(email, password);
+            currentUser.name = res.user.displayName || name;
+            currentUser.email = res.user.email;
+            currentUser.photoURL = res.user.photoURL || '';
+            currentUser.role = 'Cloud Architect';
+            currentUser.isAdmin = false;
+            currentUser.token = '';
+            authenticated = true;
+          }
+          if (!authenticated) {
+            throw new Error('Backend API is offline. Use "View live demo" or connect a live FastAPI backend in Settings.');
           }
           currentUser.isLoggedIn = true;
           currentUser.provider = 'password';
@@ -2321,24 +2225,35 @@
           showToast('Welcome Back', `Signed in as ${currentUser.name}`, true);
           navigateTo('dashboard');
         } else {
-          if (window.firebase && firebase.auth && firebaseAuth) {
-            try {
-              const res = await firebaseAuth.createUserWithEmailAndPassword(email, password);
-              await res.user.updateProfile({ displayName: name });
-            } catch (fbErr) {
-              console.warn("Firebase create user notice:", fbErr.message);
+          if (backendConnected) {
+            const resp = await fetch(`${API}/api/auth/register`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name, email, password, role })
+            });
+            const ct = (resp.headers.get('content-type') || '').toLowerCase();
+            const data = ct.includes('application/json') ? await resp.json() : {};
+            if (!resp.ok) {
+              throw new Error(data.detail || 'Could not create account.');
             }
+            currentUser.name = data.user?.name || name;
+            currentUser.email = data.user?.email || email;
+            currentUser.role = data.user?.role || role;
+            currentUser.isAdmin = Boolean(data.user?.is_admin);
+            currentUser.token = data.token || '';
+          } else if (window.firebase && firebase.auth && firebaseAuth) {
+            const res = await firebaseAuth.createUserWithEmailAndPassword(email, password);
+            await res.user.updateProfile({ displayName: name });
+            currentUser.name = name;
+            currentUser.email = email;
+            currentUser.role = role;
+            currentUser.isAdmin = false;
+            currentUser.token = '';
+          } else {
+            throw new Error('Backend API is offline. Connect a FastAPI backend in Settings or use "View live demo".');
           }
-          await fetch('/api/auth/register', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, email, password, role })
-          }).catch(() => {});
 
           currentUser.isLoggedIn = true;
-          currentUser.name = name;
-          currentUser.email = email;
-          currentUser.role = role;
           currentUser.provider = 'password';
           currentUser.isDemo = false;
           currentUser.hasUploadedData = false;
@@ -2346,7 +2261,7 @@
           saveUserSession(currentUser);
           syncUserUI();
           closeAuthModal();
-          showToast('Account Created', `Welcome to CloudOptimizer, ${name}!`, true);
+          showToast('Account Created', `Welcome to CloudOptimizer, ${currentUser.name}!`, true);
           navigateTo('dashboard');
         }
       } catch (err) {
@@ -2356,22 +2271,40 @@
       }
     }
 
-    function loginDemoAccount() {
-      currentUser = {
-        ...DEFAULT_ADMIN_USER,
-        isLoggedIn: true,
-        name: "Cloud Administrator",
-        email: "admin@cloudopt.ai",
-        role: "Lead Cloud Architect",
-        provider: "demo",
-        isDemo: true,
-        hasUploadedData: true
-      };
-      saveUserSession(currentUser);
-      syncUserUI();
-      closeAuthModal();
-      showToast('Demo Account', 'Signed in as Cloud Administrator (Full Demo Access)', true);
-      navigateTo('dashboard');
+    async function loginDemoAccount() {
+      startLoadingBar();
+      try {
+        let demoToken = '';
+        if (backendConnected) {
+          try {
+            const resp = await fetch(`${API}/api/auth/demo`, { method: 'POST' });
+            const ct = (resp.headers.get('content-type') || '').toLowerCase();
+            if (resp.ok && ct.includes('application/json')) {
+              const data = await resp.json();
+              demoToken = data.token || '';
+            }
+          } catch (e) { }
+        }
+        currentUser = {
+          ...DEFAULT_DEMO_USER,
+          isLoggedIn: true,
+          name: "Demo Operator",
+          email: "demo@cloudopt.ai",
+          role: "Demo Viewer",
+          provider: "demo",
+          isDemo: true,
+          isAdmin: false,
+          token: demoToken,
+          hasUploadedData: true
+        };
+        saveUserSession(currentUser);
+        syncUserUI();
+        closeAuthModal();
+        showToast('Demo Account', 'Signed in to Demo Sandbox (Read/Preview Mode)', true);
+        navigateTo('dashboard');
+      } finally {
+        finishLoadingBar();
+      }
     }
 
     // =========================================================================
@@ -2379,9 +2312,9 @@
     // =========================================================================
 
     function openUserProfileModal() {
-      document.getElementById('prof-display-name').innerText = currentUser.name || "Cloud Administrator";
-      document.getElementById('prof-display-email').innerText = currentUser.email || "admin@cloudopt.ai";
-      document.getElementById('prof-display-provider').innerText = currentUser.provider === 'google.com' ? "Google Authenticated" : "Verified Account";
+      document.getElementById('prof-display-name').innerText = currentUser.name || "Demo Operator";
+      document.getElementById('prof-display-email').innerText = currentUser.email || "demo@cloudopt.ai";
+      document.getElementById('prof-display-provider').innerText = currentUser.provider === 'google.com' ? "Google Authenticated" : (currentUser.isDemo ? "Demo Sandbox" : "Verified Account");
       
       const letter = (currentUser.name || "C").charAt(0).toUpperCase();
       const wrap = document.getElementById('prof-avatar-wrap');
@@ -2396,6 +2329,8 @@
       document.getElementById('prof-input-role').value = currentUser.role || "Lead Cloud Architect";
       document.getElementById('prof-input-org').value = currentUser.organization || "Enterprise Cloud Operations";
 
+      const currPassEl = document.getElementById('prof-input-currpass');
+      if (currPassEl) currPassEl.value = "";
       document.getElementById('prof-input-newpass').value = "";
       document.getElementById('prof-input-confirmpass').value = "";
 
@@ -2464,10 +2399,14 @@
     }
 
     async function uploadToBackendStorage(file) {
+      if (!backendConnected || !currentUser?.token) {
+        throw new Error('Backend storage unavailable without authenticated API connection.');
+      }
       const formData = new FormData();
       formData.append('file', file);
-      const resp = await fetch('/api/storage/upload', {
+      const resp = await fetch(`${API}/api/storage/upload`, {
         method: 'POST',
+        headers: getAuthHeaders(),
         body: formData
       });
       if (!resp.ok) throw new Error('File upload failed.');
@@ -2518,6 +2457,7 @@
       const newEmail = document.getElementById('prof-input-email').value.trim();
       const newRole = document.getElementById('prof-input-role').value;
       const newOrg = document.getElementById('prof-input-org').value.trim();
+      const currPass = document.getElementById('prof-input-currpass')?.value || '';
       const newPass = document.getElementById('prof-input-newpass').value;
       const confirmPass = document.getElementById('prof-input-confirmpass').value;
 
@@ -2538,6 +2478,24 @@
           finishLoadingBar();
           return;
         }
+        if (backendConnected && currentUser.token) {
+          if (!currPass) {
+            showToast('Validation Error', 'Enter your current password to set a new password.', false);
+            finishLoadingBar();
+            return;
+          }
+          const passResp = await fetch(`${API}/api/auth/password`, {
+            method: 'POST',
+            headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ current_password: currPass, new_password: newPass })
+          });
+          if (!passResp.ok) {
+            const errData = await passResp.json().catch(() => ({}));
+            showToast('Password Error', errData.detail || 'Could not update password.', false);
+            finishLoadingBar();
+            return;
+          }
+        }
         if (window.firebase && firebase.auth && firebaseAuth && firebaseAuth.currentUser) {
           try {
             await firebaseAuth.currentUser.updatePassword(newPass);
@@ -2545,13 +2503,6 @@
             console.warn("Firebase password update notice:", e.message);
           }
         }
-        try {
-          await fetch('/api/auth/password', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ new_password: newPass })
-          });
-        } catch (e) { }
       }
 
       currentUser.name = newName;
@@ -2570,20 +2521,21 @@
         } catch (e) { }
       }
 
-      try {
-        await fetch('/api/auth/profile', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: newName,
-            email: newEmail,
-            role: newRole,
-            organization: newOrg,
-            avatar_url: currentUser.photoURL,
-            preferences: currentUser.preferences
-          })
-        });
-      } catch (e) { }
+      if (backendConnected && currentUser.token) {
+        try {
+          await fetch(`${API}/api/auth/profile`, {
+            method: 'POST',
+            headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              name: newName,
+              role: newRole,
+              organization: newOrg,
+              avatar_url: currentUser.photoURL,
+              preferences: currentUser.preferences
+            })
+          });
+        } catch (e) { }
+      }
 
       saveUserSession(currentUser);
       syncUserUI();
@@ -2593,6 +2545,12 @@
     }
 
     function signOutUser() {
+      if (backendConnected && currentUser && currentUser.token) {
+        fetch(`${API}/api/auth/logout`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+        }).catch(() => {});
+      }
       if (window.firebase && firebase.auth && firebaseAuth) {
         try { firebaseAuth.signOut(); } catch (e) { }
       }
@@ -2642,20 +2600,33 @@
 
     async function checkApiConnection() {
       const badge = document.getElementById('api-connection-status-badge');
-      if (!badge) return;
       try {
-        const res = await fetch(`${API}/api/health`);
-        if (res.ok) {
-          badge.innerText = 'Connected';
-          badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200';
-        } else {
-          badge.innerText = 'Offline (HTTP ' + res.status + ')';
-          badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200';
+        const res = await fetch(`${API}/health`, { headers: { 'Accept': 'application/json' } });
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.ok && ct.includes('application/json')) {
+          const data = await res.json();
+          if (data && data.status === 'ok') {
+            backendConnected = true;
+            if (badge) {
+              badge.innerText = 'Connected';
+              badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200';
+            }
+            return true;
+          }
+        }
+        backendConnected = false;
+        if (badge) {
+          badge.innerText = 'Offline / Static Demo';
+          badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300';
         }
       } catch (e) {
-        badge.innerText = 'Offline / Static Demo';
-        badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300';
+        backendConnected = false;
+        if (badge) {
+          badge.innerText = 'Offline / Static Demo';
+          badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300';
+        }
       }
+      return false;
     }
 
     async function saveAndTestApiEndpoint() {
@@ -2743,17 +2714,13 @@
     async function loadSampleFleet() {
       startLoadingBar();
       try {
-        const isDemo = isDemoUser();
-        const userEmail = (currentUser && currentUser.email) ? currentUser.email : 'admin@cloudopt.ai';
-        if (API) {
+        const userEmail = (currentUser && currentUser.email) ? currentUser.email : 'demo@cloudopt.ai';
+        if (backendConnected && currentUser?.token) {
           try {
-            const res = await fetch(`${API}/api/v2/load-sample`, {
+            const { res, data } = await fetchJsonSafe(`${API}/api/v2/load-sample`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ user_email: userEmail })
             });
             if (res.ok) {
-              const data = await res.json();
               currentUser.hasUploadedData = true;
               saveUserSession(currentUser);
               showToast('Sample Fleet Loaded', data.message || 'Sample multi-cloud fleet loaded successfully.', true);
@@ -2769,7 +2736,7 @@
         localStorage.setItem(userFleetKey, JSON.stringify(FALLBACK_DEMO_SERVERS));
         currentUser.hasUploadedData = true;
         saveUserSession(currentUser);
-        showToast('Sample Fleet Loaded', 'Loaded 12 multi-cloud sample servers across AWS, Azure, and GCP.', true);
+        showToast('Sample Fleet Loaded', 'Loaded 10 multi-cloud sample servers across AWS, Azure, and GCP.', true);
         await refreshAllData();
       } catch (err) {
         showToast('Error', err.message || 'Could not load sample fleet.', false);
@@ -2780,7 +2747,7 @@
 
     function isDemoUser() {
       if (!currentUser) return false;
-      return currentUser.provider === 'demo' || currentUser.isDemo === true || currentUser.email === 'admin@cloudopt.ai' || currentUser.email === 'demo@cloudopt.ai';
+      return currentUser.provider === 'demo' || currentUser.isDemo === true || currentUser.email === 'demo@cloudopt.ai';
     }
 
     function isRealUser() {
@@ -3013,11 +2980,10 @@
         async () => {
           startLoadingBar();
           try {
-            if (API) {
+            if (backendConnected && currentUser?.token) {
               await fetch(`${API}/api/v2/clear-data`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ user_email: currentUser.email || '' })
+                headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
               }).catch(() => {});
             }
             if (currentUser && currentUser.email) {
@@ -3058,25 +3024,28 @@
         let uploadSucceeded = false;
         let dataResult = null;
 
-        // 1. Try sending to backend API if API is reachable
-        if (API) {
+        // 1. Try sending to backend API if backend is reachable & authenticated
+        if (backendConnected && currentUser?.token) {
           try {
             const formData = new FormData();
             formData.append('file', file);
-            if (currentUser && currentUser.email) formData.append('user_email', currentUser.email);
-            formData.append('is_demo', isDemoUser());
-            const resp = await fetch(`${API}/api/v2/upload-data`, { method: 'POST', body: formData });
-            if (resp.ok) {
+            const resp = await fetch(`${API}/api/v2/upload-data`, {
+              method: 'POST',
+              headers: getAuthHeaders(),
+              body: formData
+            });
+            const ct = (resp.headers.get('content-type') || '').toLowerCase();
+            if (resp.ok && ct.includes('application/json')) {
               dataResult = await resp.json();
               uploadSucceeded = true;
-            } else {
+            } else if (ct.includes('application/json')) {
               const errData = await resp.json().catch(() => ({}));
               const errDetail = errData.detail || 'Validation Error: File does not belong to cloud infrastructure or billing.';
               openValidationErrorModal('Invalid Cloud Dataset', errDetail);
               throw new Error(errDetail);
             }
           } catch (e) {
-            if (e.message && (e.message.includes('Validation Error') || e.message.includes('does not belong'))) throw e;
+            if (e.message && (e.message.includes('Validation Error') || e.message.includes('does not belong') || e.message.includes('Invalid Cloud Dataset'))) throw e;
             console.warn("Backend upload failed, attempting client-side normalizer:", e.message);
           }
         }
@@ -3116,12 +3085,12 @@
 
         // Immediately update all dashboard components with new normalized telemetry
         await Promise.all([
-          loadHomeSummary(),
           loadSuggestions(),
           loadServers(),
-          loadApplyList(),
           loadHistory(),
         ]);
+        await loadHomeSummary();
+        loadApplyList();
 
         // Auto close guided start modal after brief delay so dashboard is revealed
         setTimeout(() => {
@@ -3372,11 +3341,11 @@
         saveUserSession(currentUser);
       }
 
-      if (API) {
+      if (backendConnected && currentUser?.token) {
         try {
           await fetch(`${API}/api/v2/guided-start`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ data_source: dataChoice, preset: styleChoice, mode: modeChoice }),
           });
         } catch (e) {
@@ -3390,13 +3359,13 @@
     }
 
     const FALLBACK_DEMO_SUMMARY = {
-      current_monthly_cost: 827.96,
-      possible_monthly_saving: 479.24,
+      current_monthly_cost: 1630.38,
+      possible_monthly_saving: 579.24,
       items_needing_attention: 5,
       safe_items_count: 4,
       has_data: true,
       is_demo: true,
-      plain_english_sentence: "You could save about $479.24 per month. 4 items are safe to fix now.",
+      plain_english_sentence: "You could save about $579.24 per month. 4 items are safe to fix now.",
       banner_notice: "Demo data from a public Azure trace sample. Costs are assumed.",
       preset: "Balanced",
       mode: "Suggest only"
@@ -3416,7 +3385,7 @@
         environment: "production",
         summary: "Downsize virtual machine from 8 vCPUs to 4 vCPUs. Peak CPU usage was only 14.2% over the last 14 days.",
         why_metrics: "Observed average CPU 7.1%, peak CPU 14.2%, RAM utilization 28.5%.",
-        why_forecast: "Prophet model forecasts peak CPU demand < 25% for the next 7 days.",
+        why_forecast: "LightGBM model forecasts peak CPU demand < 25% for the next 7 days.",
         why_constraints: "Production protection satisfied: Target size maintains > 75% headroom.",
         confidence: "98% confident",
         avg_cpu: 7.1,
@@ -4133,21 +4102,21 @@
         }
       }
 
-      if (API) {
+      let loadedFromBackend = false;
+      if (backendConnected && (isDemo || currentUser?.token)) {
         try {
-          const userEmailParam = encodeURIComponent(currentUser.email || 'admin@cloudopt.ai');
-          const res = await fetch(`${API}/api/v2/recommendations?user_email=${userEmailParam}&is_demo=${isDemo}`);
-          if (res.ok) {
-            const apiRecs = await res.json();
-            if (Array.isArray(apiRecs) && apiRecs.length > 0) recs = apiRecs;
+          const { res, data: apiRecs } = await fetchJsonSafe(`${API}/api/v2/recommendations?is_demo=${isDemo}`);
+          if (res.ok && Array.isArray(apiRecs)) {
+            recs = apiRecs;
+            loadedFromBackend = true;
           }
         } catch (e) {
           console.warn("Backend suggestions offline, using client dataset");
         }
       }
 
-      // Initialize cachedRecommendations if needed or switched between demo and real
-      if (!cachedRecommendations || cachedRecommendations.length === 0 || cachedRecommendations[0]?.isDemo !== isDemo) {
+      // Always sync backend state when connected; otherwise initialize client cache if empty or mode switched
+      if (loadedFromBackend || !cachedRecommendations || cachedRecommendations.length === 0 || cachedRecommendations[0]?.isDemo !== isDemo) {
         cachedRecommendations = recs.map(r => ({ ...r, isDemo }));
       }
 
@@ -4348,11 +4317,10 @@
 
     async function approveRecommendation(recId) {
       try {
-        if (API) {
+        if (backendConnected && currentUser?.token) {
           try {
-            const res = await fetch(`${API}/api/v2/recommendations/${recId}/approve`, { method: 'POST' });
+            const { res } = await fetchJsonSafe(`${API}/api/v2/recommendations/${recId}/approve`, { method: 'POST' });
             if (res.ok) {
-              const data = await res.json();
               showToast('Approved', `Recommendation ${recId} is approved. Head to "Apply & Undo" to execute.`, true);
               await loadHomeSummary();
               await loadSuggestions();
@@ -4381,9 +4349,9 @@
     async function rejectRecommendation(recId) {
       openConfirmModal('Reject suggestion', 'Are you sure you want to dismiss this cost saving recommendation?', async () => {
         try {
-          if (API) {
+          if (backendConnected && currentUser?.token) {
             try {
-              const res = await fetch(`${API}/api/v2/recommendations/${recId}/reject`, {
+              const { res } = await fetchJsonSafe(`${API}/api/v2/recommendations/${recId}/reject`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ reason: 'Rejected by operator' }),
@@ -4412,11 +4380,10 @@
     async function approveAllLowRisk() {
       openConfirmModal('Approve all low-risk items?', 'This will approve all safe, policy-passing suggestions for your review in 1 click.', async () => {
         try {
-          if (API) {
+          if (backendConnected && currentUser?.token) {
             try {
-              const res = await fetch(`${API}/api/v2/recommendations/approve-all-low-risk`, { method: 'POST' });
+              const { res, data } = await fetchJsonSafe(`${API}/api/v2/recommendations/approve-all-low-risk`, { method: 'POST' });
               if (res.ok) {
-                const data = await res.json();
                 showToast('Approved', `Approved ${data.approved_count} low-risk suggestions.`, true);
                 loadHomeSummary();
                 loadSuggestions();
@@ -4487,14 +4454,10 @@
       }
 
       let servers = isDemo ? [...FALLBACK_DEMO_SERVERS] : [];
-      if (API) {
+      if (backendConnected && (isDemo || currentUser?.token)) {
         try {
-          const userEmailParam = encodeURIComponent(currentUser.email || 'admin@cloudopt.ai');
-          const res = await fetch(`${API}/api/v2/servers?user_email=${userEmailParam}&is_demo=${isDemo}`);
-          if (res.ok) {
-            const apiServers = await res.json();
-            if (Array.isArray(apiServers)) servers = apiServers;
-          }
+          const { res, data: apiServers } = await fetchJsonSafe(`${API}/api/v2/servers?is_demo=${isDemo}`);
+          if (res.ok && Array.isArray(apiServers)) servers = apiServers;
         } catch (e) {
           console.warn("Backend servers offline, using client dataset");
         }
@@ -4663,11 +4626,10 @@
       let forecastPoints = null;
       let busiestTime = 'Expected peak: Monday 2:00 PM';
 
-      if (API) {
+      if (backendConnected && (isDemoUser() || currentUser?.token)) {
         try {
-          const res = await fetch(`${API}/api/v2/servers/${resourceId}`);
+          const { res, data } = await fetchJsonSafe(`${API}/api/v2/servers/${encodeURIComponent(resourceId)}?is_demo=${isDemoUser()}`);
           if (res.ok) {
-            const data = await res.json();
             server = data.server;
             forecastPoints = data.forecast?.points;
             busiestTime = data.forecast?.busiest_time;
@@ -4838,14 +4800,14 @@
 
       try {
         let data = null;
-        if (API) {
+        if (backendConnected && currentUser?.token) {
           try {
-            const res = await fetch(`${API}/api/v2/what-if`, {
+            const { res, data: apiData } = await fetchJsonSafe(`${API}/api/v2/what-if`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ resource_id: srvId, target_size: sizeVal }),
             });
-            if (res.ok) data = await res.json();
+            if (res.ok) data = apiData;
           } catch (e) {
             console.warn("Backend what-if offline, using client calculator");
           }
@@ -4974,8 +4936,27 @@
       openConfirmModal('Apply approved changes?', `This will execute ${approved.length} approved rightsizing changes on your infrastructure. Automatic post-change health verification will run.`, async () => {
         try {
           startLoadingBar();
-          
-          // Apply changes to cachedRecommendations and cachedServers
+          if (backendConnected && currentUser?.token) {
+            try {
+              const { res, data } = await fetchJsonSafe(`${API}/api/v2/apply`, { method: 'POST' });
+              if (res.ok && data.success) {
+                showToast('Applied Successfully', data.summary || `Executed ${data.applied_count} change(s).`);
+                const sumBox = document.getElementById('apply-execution-summary');
+                if (sumBox) {
+                  sumBox.innerHTML = `
+                    <p class="font-bold text-emerald-800">&#10003; ${data.summary}</p>
+                    <p class="text-slate-600 mt-1">${data.health_check?.verification || 'Post-change health verification passed.'}</p>
+                  `;
+                }
+                await refreshAllData();
+                return;
+              }
+            } catch (e) {
+              console.warn("Backend apply offline, applying client state");
+            }
+          }
+
+          // Client-side fallback
           approved.forEach(rec => {
             rec.status = 'Applied';
             logClientAuditEvent('APPLIED', rec.resource_id, rec.action || 'Apply Rightsizing', rec.monthly_saving, currentUser?.name, 'Executed approved change with verification');
@@ -5023,6 +5004,26 @@
       openConfirmModal('Undo recent changes?', 'This will instantly roll back the most recently applied change and restore the server to its previous size.', async () => {
         try {
           startLoadingBar();
+          if (backendConnected && currentUser?.token) {
+            try {
+              const { res, data } = await fetchJsonSafe(`${API}/api/v2/undo`, { method: 'POST' });
+              if (res.ok && data.success) {
+                showToast('Rolled Back', data.message || 'Reverted most recent change.');
+                const sumBox = document.getElementById('apply-execution-summary');
+                if (sumBox) {
+                  sumBox.innerHTML = `
+                    <p class="font-bold text-amber-800">&#8630; ${data.message}</p>
+                    <p class="text-slate-600 mt-1">Resource restored to prior capacity and operational metrics.</p>
+                  `;
+                }
+                await refreshAllData();
+                return;
+              }
+            } catch (e) {
+              console.warn("Backend undo offline, applying client state");
+            }
+          }
+
           const applied = (cachedRecommendations || []).filter(r => r.status === 'Applied');
           if (applied.length > 0) {
             const lastRec = applied[applied.length - 1];
@@ -5065,41 +5066,68 @@
     }
 
     // 6. Settings Management
+    function applyRulesToSettingsUI(rules) {
+      cachedRules = rules;
+      const preset = rules.preset || 'Balanced';
+      selectStylePreset(preset, false);
+      const sidePreset = document.getElementById('sidebar-preset-pill');
+      if (sidePreset) sidePreset.innerText = preset;
+
+      const mode = rules.mode || 'Suggest only';
+      const modeRadio = document.querySelector(`input[name="settings-mode"][value="${mode}"]`);
+      if (modeRadio) modeRadio.checked = true;
+      const sideMode = document.getElementById('sidebar-mode-pill');
+      if (sideMode) sideMode.innerText = mode;
+
+      document.getElementById('settings-budget').value = rules.monthly_budget || 10000;
+
+      const pol = rules.policy || {};
+      document.getElementById('settings-safe-limit').value = pol.safe_cpu_limit || 75;
+      document.getElementById('settings-max-changes').value = pol.max_changes_per_run || 5;
+      document.getElementById('settings-min-capacity').value = pol.min_capacity || 2;
+      document.getElementById('settings-maintenance').value = pol.maintenance_window || '02:00-04:00 UTC';
+      document.getElementById('settings-protect-prod').checked = pol.protect_production !== false;
+
+      const whatifLimit = document.getElementById('whatif-safe-limit-text');
+      if (whatifLimit) whatifLimit.innerText = `${pol.safe_cpu_limit || 75}%`;
+    }
+
     async function loadSettings() {
-      try {
-        const res = await fetch(`${API}/api/v2/rules`);
-        if (!res.ok) throw new Error('Failed to load rules');
-        const rules = await res.json();
-        cachedRules = rules;
-
-        // Active preset
-        const preset = rules.preset || 'Balanced';
-        selectStylePreset(preset, false);
-        const sidePreset = document.getElementById('sidebar-preset-pill');
-        if (sidePreset) sidePreset.innerText = preset;
-
-        // Active mode
-        const mode = rules.mode || 'Suggest only';
-        const modeRadio = document.querySelector(`input[name="settings-mode"][value="${mode}"]`);
-        if (modeRadio) modeRadio.checked = true;
-        const sideMode = document.getElementById('sidebar-mode-pill');
-        if (sideMode) sideMode.innerText = mode;
-
-        // Budget
-        document.getElementById('settings-budget').value = rules.monthly_budget || 10000;
-
-        // Advanced
-        const pol = rules.policy || {};
-        document.getElementById('settings-safe-limit').value = pol.safe_cpu_limit || 75;
-        document.getElementById('settings-max-changes').value = pol.max_changes_per_run || 5;
-        document.getElementById('settings-min-capacity').value = pol.min_capacity || 2;
-        document.getElementById('settings-maintenance').value = pol.maintenance_window || '02:00-04:00 UTC';
-        document.getElementById('settings-protect-prod').checked = pol.protect_production !== false;
-
-        document.getElementById('whatif-safe-limit-text').innerText = `${pol.safe_cpu_limit || 75}%`;
-      } catch (e) {
-        console.error('Error loading settings:', e);
+      if (backendConnected && (isDemoUser() || currentUser?.token)) {
+        try {
+          const { res, data: rules } = await fetchJsonSafe(`${API}/api/v2/rules?is_demo=${isDemoUser()}`);
+          if (res.ok && rules && typeof rules === 'object') {
+            applyRulesToSettingsUI(rules);
+            return;
+          }
+        } catch (e) {
+          console.warn('Backend rules unavailable, using local rules');
+        }
       }
+
+      // Offline / static fallback from localStorage
+      let localRules = {
+        preset: localStorage.getItem('cloudopt_preset') || 'Balanced',
+        mode: localStorage.getItem('cloudopt_mode') || 'Suggest only',
+        monthly_budget: parseFloat(localStorage.getItem('cloudopt_budget')) || 10000,
+        policy: {
+          safe_cpu_limit: 75,
+          max_changes_per_run: 5,
+          min_capacity: 2,
+          maintenance_window: '02:00-04:00 UTC',
+          protect_production: true,
+        }
+      };
+      const savedRulesRaw = localStorage.getItem('cloudopt_rules');
+      if (savedRulesRaw) {
+        try {
+          const parsed = JSON.parse(savedRulesRaw);
+          if (parsed && typeof parsed === 'object') {
+            localRules = { ...localRules, ...parsed, policy: { ...localRules.policy, ...(parsed.policy || {}) } };
+          }
+        } catch (e) {}
+      }
+      applyRulesToSettingsUI(localRules);
     }
 
     function selectStylePreset(presetName, triggerNotification = true) {
@@ -5157,8 +5185,8 @@
       };
 
       try {
-        if (API) {
-          const res = await fetch(`${API}/api/v2/rules`, {
+        if (backendConnected && currentUser?.token) {
+          const { res } = await fetchJsonSafe(`${API}/api/v2/rules`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
@@ -5207,19 +5235,16 @@
       } catch (e) {}
     }
 
-    // 7. History Timeline
+    // 7. History Timeline & CSV Export
     async function loadHistory() {
       let logs = [];
-      try {
-        if (API) {
-          const res = await fetch(`${API}/api/v2/history`);
-          if (res.ok) {
-            const apiLogs = await res.json();
-            if (Array.isArray(apiLogs) && apiLogs.length > 0) logs = apiLogs;
-          }
+      if (backendConnected && (isDemoUser() || currentUser?.token)) {
+        try {
+          const { res, data: apiLogs } = await fetchJsonSafe(`${API}/api/v2/history?is_demo=${isDemoUser()}`);
+          if (res.ok && Array.isArray(apiLogs) && apiLogs.length > 0) logs = apiLogs;
+        } catch (e) {
+          console.warn('Backend history offline, reading client audit trail');
         }
-      } catch (e) {
-        console.warn('Backend history offline, reading client audit trail');
       }
 
       if (!logs || logs.length === 0) {
@@ -5237,6 +5262,8 @@
           { timestamp: "2026-10-29 09:20:00 UTC", event_type: "APPROVED", resource_id: "gcp-gke-prod-pool-01", action: "Downsize Node Pool", monthly_saving: 118.50, actor: "Cloud Lead", reason: "Approved low-risk rightsizing change" }
         ];
       }
+
+      cachedHistoryLogs = logs;
 
       const tbody = document.getElementById('history-table-body');
       if (!tbody) return;
@@ -5265,6 +5292,50 @@
       });
     }
 
+    async function exportHistoryCsv() {
+      try {
+        if (backendConnected && (isDemoUser() || currentUser?.token)) {
+          const res = await fetch(`${API}/api/v2/history/export?is_demo=${isDemoUser()}`, {
+            headers: getAuthHeaders(),
+          });
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && ct.includes('text/csv')) {
+            const csvBlob = await res.blob();
+            triggerCsvDownload(csvBlob, 'cloud_optimizer_audit_log.csv');
+            showToast('Exported CSV', 'Downloaded audit log from backend.', true);
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn('Backend CSV export unavailable, generating CSV from active logs');
+      }
+
+      const rows = (cachedHistoryLogs && cachedHistoryLogs.length > 0) ? cachedHistoryLogs : [];
+      const headers = ['timestamp', 'event_type', 'resource_id', 'action', 'monthly_saving', 'actor', 'reason'];
+      const escapeCsv = (val) => {
+        const s = String(val ?? '');
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const csvLines = [headers.join(',')];
+      rows.forEach(r => {
+        csvLines.push(headers.map(h => escapeCsv(r[h])).join(','));
+      });
+      const blob = new Blob([csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      triggerCsvDownload(blob, 'cloud_optimizer_audit_log.csv');
+      showToast('Exported CSV', `Downloaded ${rows.length} audit log row(s).`, true);
+    }
+
+    function triggerCsvDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
     // Master Refresh
     async function refreshAllData() {
       const refreshIcon = document.getElementById('refresh-icon');
@@ -5273,12 +5344,12 @@
 
       try {
         await Promise.all([
-          loadHomeSummary(),
           loadSuggestions(),
           loadServers(),
           loadSettings(),
           loadHistory(),
         ]);
+        await loadHomeSummary();
         loadApplyList();
       } catch (err) {
         console.error('API Error:', err);
@@ -5290,10 +5361,12 @@
     }
 
     // Init
-    window.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('DOMContentLoaded', async () => {
       initFirebase();
       loadLocalUserSession();
-      initApiEndpointUI();
+      const input = document.getElementById('settings-api-endpoint');
+      if (input) input.value = localStorage.getItem('cloudopt_api_url') || '';
+      await checkApiConnection();
       lucide.createIcons();
 
       // Route to dashboard ONLY if user has a verified logged-in session, otherwise always show landing page

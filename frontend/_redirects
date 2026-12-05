@@ -1,2 +1,3 @@
-/*    /index.html   200
-
+/api/*    /404.html    404
+/health   /404.html    404
+/*        /index.html  200

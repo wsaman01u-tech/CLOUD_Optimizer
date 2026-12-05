@@ -20,8 +20,8 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install --upgrade pip
-          pip install -r requirements-prod.txt pytest httpx scikit-learn statsmodels
+          python -m pip install --upgrade pip
+          pip install -r requirements-prod.txt pytest httpx
 
       - name: Run automated test suite
         run: |

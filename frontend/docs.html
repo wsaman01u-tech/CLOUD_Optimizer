@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Documentation — CloudOptimizer</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="min-h-screen flex flex-col antialiased bg-cream-100 text-slate-800">
+  <header class="bg-cream-100/90 backdrop-blur-md border-b border-cream-300/80 sticky top-0 z-40 px-4 sm:px-6 lg:px-8 py-3">
+    <div class="max-w-5xl mx-auto flex items-center justify-between gap-4">
+      <a href="./index.html" class="flex items-center gap-2.5 font-extrabold text-slate-900 text-sm sm:text-base">
+        <span>Cloud<span class="text-sage-600">Optimizer</span></span>
+        <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-sage-100 text-sage-800 border border-sage-200">Docs</span>
+      </a>
+      <a href="./index.html" class="btn-lift px-4 py-1.5 rounded-xl bg-sage-600 hover:bg-sage-700 text-white font-semibold text-xs">
+        &larr; Back to App
+      </a>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+    <div class="card-beige p-6 sm:p-8 rounded-3xl space-y-3">
+      <span class="text-xs font-bold uppercase tracking-wider text-sage-700">Technical Documentation</span>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900">CloudOptimizer Architecture &amp; Guide</h1>
+      <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+        CloudOptimizer ingests AWS, Microsoft Azure, and Google Cloud telemetry/billing files, forecasts 7-day CPU utilization using LightGBM with empirical uncertainty bands, and evaluates rightsizing actions under configurable safety guardrails.
+      </p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <section class="card-beige p-6 rounded-3xl space-y-3">
+        <h2 class="text-base font-bold text-slate-900">1. Supported File Formats &amp; Schema</h2>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Upload <code>.csv</code>, <code>.xlsx</code>, or <code>.json</code> files containing cloud resource identifiers, utilization metrics, or billing exports. Non-cloud datasets are automatically detected and rejected.
+        </p>
+        <ul class="space-y-1.5 text-xs text-slate-700">
+          <li><strong>Resource IDs:</strong> <code>resource_id</code>, <code>instance_id</code>, <code>vm_name</code>, <code>cloud_provider</code>, <code>instance_type</code></li>
+          <li><strong>Compute &amp; RAM:</strong> <code>avg_cpu</code>, <code>peak_cpu</code>, <code>memory_utilization_pct</code>, <code>total_memory_gb</code></li>
+          <li><strong>Storage &amp; Network:</strong> <code>total_storage_gb</code>, <code>used_storage_gb</code>, <code>network_in_mb</code>, <code>network_out_mb</code></li>
+          <li><strong>Billing:</strong> <code>monthly_cost</code>, <code>pretaxcost</code>, <code>currency</code></li>
+        </ul>
+      </section>
+
+      <section class="card-beige p-6 rounded-3xl space-y-3">
+        <h2 class="text-base font-bold text-slate-900">2. Forecasting &amp; Benchmark Metrics</h2>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Evaluated chronologically on 9,900 unseen hourly samples from 300 VMs in the Azure Public VM Trace V1:
+        </p>
+        <ul class="space-y-1.5 text-xs text-slate-700">
+          <li><strong>LightGBM Forecast Accuracy (100 - sMAPE):</strong> <code>92.96%</code></li>
+          <li><strong>Error Rates:</strong> MAE <code>0.967%</code>, RMSE <code>1.449%</code>, sMAPE <code>7.04%</code></li>
+          <li><strong>300-VM Azure Trace Cost Reduction:</strong> <code>26.96%</code> ($998.03 &rarr; $728.96 over 33h test window, 1 overload hour)</li>
+          <li><strong>Interactive 10-Server Demo Fleet:</strong> <code>35.5%</code> potential savings ($579.24/mo on $1,630.38 spend)</li>
+        </ul>
+      </section>
+
+      <section class="card-beige p-6 rounded-3xl space-y-3">
+        <h2 class="text-base font-bold text-slate-900">3. Safety Guardrails (<code>rules.yaml</code>)</h2>
+        <ul class="space-y-1.5 text-xs text-slate-700">
+          <li><strong>Production Protection:</strong> <code>protect_production=true</code> blocks automated termination of production servers without explicit approval.</li>
+          <li><strong>Safe CPU Ceiling:</strong> Post-resize predicted peak CPU must remain below <code>safe_cpu_limit</code> (Careful 65%, Balanced 75%, Aggressive 85%).</li>
+          <li><strong>Minimum History:</strong> Resources with fewer than 24 observations are skipped automatically.</li>
+          <li><strong>One-Click Rollback:</strong> Every applied change records previous state for instant undo.</li>
+        </ul>
+      </section>
+
+      <section class="card-beige p-6 rounded-3xl space-y-3">
+        <h2 class="text-base font-bold text-slate-900">4. Backend API &amp; Authentication</h2>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          When running the FastAPI backend (<code>uvicorn api.main:app --port 8000</code>), register via <code>POST /api/auth/register</code> and sign in via <code>POST /api/auth/login</code> to receive a signed Bearer token required for all mutating endpoints. Configure your live backend URL under <strong>Settings &rarr; Backend API Connection</strong>.
+        </p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="py-6 px-4 border-t border-cream-300/80 text-center text-xs text-slate-500 bg-cream-50/60">
+    <div class="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+      <p>&copy; 2026 CloudOptimizer. All rights reserved.</p>
+      <div class="flex items-center gap-4 font-semibold text-slate-600">
+        <a href="./docs.html" class="text-sage-700 underline">Docs</a>
+        <a href="./privacy.html" class="hover:text-sage-700">Privacy</a>
+        <a href="./contact.html" class="hover:text-sage-700">Contact</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

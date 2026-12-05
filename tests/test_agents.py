@@ -121,6 +121,19 @@ def test_production_forecast_function():
     assert res["upper_band"] >= res["predicted_value"] >= res["lower_band"]
 
 
+def _register_and_get_headers(client: TestClient, email: str, password: str = "StrongPass123!", name: str = "Test Engineer"):
+    """Helper to register a user (or log in if already registered) and return Bearer auth headers."""
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": name, "email": email, "password": password, "role": "Cloud Architect"},
+    )
+    if reg.status_code == 200:
+        return {"Authorization": f"Bearer {reg.json()['token']}"}, reg.json()["user"]
+    login = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert login.status_code == 200
+    return {"Authorization": f"Bearer {login.json()['token']}"}, login.json()["user"]
+
+
 def test_forecast_api_endpoints():
     """Verify backend forecast endpoints return correct data."""
     client = TestClient(app)
@@ -131,8 +144,11 @@ def test_forecast_api_endpoints():
     assert data["model_name"] == "LightGBM_Demand_Forecaster"
     assert len(data["points"]) == 24
 
-    # Server detail view with 7-day forecast
-    resp_server = client.get("/api/v2/servers/ec2-prod-web-01")
+    # Server detail view requires auth or explicit is_demo=true
+    resp_unauth = client.get("/api/v2/servers/ec2-prod-web-01")
+    assert resp_unauth.status_code == 401
+
+    resp_server = client.get("/api/v2/servers/ec2-prod-web-01?is_demo=true")
     assert resp_server.status_code == 200
     s_data = resp_server.json()
     assert "forecast" in s_data
@@ -190,11 +206,12 @@ def test_explain_decision_produces_rationale():
 # 6. FastAPI Backend Tests
 # -------------------------------------------------------------
 def test_fastapi_health_endpoint():
-    """Verify /health endpoint returns HTTP 200 and ok status."""
+    """Verify /health and /api/health endpoints return HTTP 200 and ok status."""
     client = TestClient(app)
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json()["status"] == "ok"
+    for path in ["/health", "/api/health"]:
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.json()["status"] == "ok"
 
 
 def test_fastapi_overview_endpoint():
@@ -208,14 +225,18 @@ def test_fastapi_overview_endpoint():
 
 
 def test_fastapi_simulate_step_endpoint():
-    """Verify POST /api/simulate-step computes real-time decision."""
+    """Verify POST /api/simulate-step requires auth and computes real-time decision."""
     client = TestClient(app)
     payload = {
         "current_servers": 3,
         "current_demand": 280,
         "forecast_demand": 380,
     }
-    response = client.post("/api/simulate-step", json=payload)
+    unauth = client.post("/api/simulate-step", json=payload)
+    assert unauth.status_code == 401
+
+    headers, _ = _register_and_get_headers(client, "sim.user@cloudopt.test")
+    response = client.post("/api/simulate-step", json=payload, headers=headers)
     assert response.status_code == 200
     data = response.json()
     assert "action" in data
@@ -225,59 +246,136 @@ def test_fastapi_simulate_step_endpoint():
 
 
 def test_fastapi_auth_login_and_me():
-    """Verify login and me endpoints."""
+    """Verify real credential verification, no admin escalation from email, and protected /api/auth/me."""
     client = TestClient(app)
-    # Login
-    res = client.post("/api/auth/login", json={"email": "admin@cloudopt.ai", "password": "demo123"})
-    assert res.status_code == 200
-    data = res.json()
-    assert data["status"] == "success"
-    assert "token" in data
-    assert "user" in data
 
-    # Me
-    res_me = client.get("/api/auth/me")
+    # 1. Unregistered email & short/arbitrary passwords must fail
+    bad_short = client.post("/api/auth/login", json={"email": "admin@evil.com", "password": "abc"})
+    assert bad_short.status_code in (401, 422)
+
+    bad_unreg = client.post("/api/auth/login", json={"email": "admin@evil.com", "password": "anypassword"})
+    assert bad_unreg.status_code == 401
+
+    # 2. Registering an email containing 'admin' must NOT grant administrator privilege
+    headers, user = _register_and_get_headers(
+        client, "admin-wannabe@evil.com", password="SecurePassword123!", name="Regular User"
+    )
+    assert user["is_admin"] is False
+    assert "admin" not in user["role"].lower()
+
+    # 3. Wrong password must fail
+    wrong_pw = client.post(
+        "/api/auth/login", json={"email": "admin-wannabe@evil.com", "password": "WrongPassword999"}
+    )
+    assert wrong_pw.status_code == 401
+
+    # 4. Correct login succeeds and issues token
+    ok_login = client.post(
+        "/api/auth/login", json={"email": "admin-wannabe@evil.com", "password": "SecurePassword123!"}
+    )
+    assert ok_login.status_code == 200
+    login_data = ok_login.json()
+    assert login_data["status"] == "success"
+    assert login_data["token"]
+    assert "password_hash" not in login_data["user"]
+
+    # 5. /api/auth/me requires Bearer token
+    assert client.get("/api/auth/me").status_code == 401
+    res_me = client.get("/api/auth/me", headers=headers)
     assert res_me.status_code == 200
-    assert "user" in res_me.json()
+    assert res_me.json()["user"]["email"] == "admin-wannabe@evil.com"
 
 
 def test_fastapi_profile_update_and_storage_upload():
-    """Verify profile updates, password change, and file storage uploads."""
+    """Verify per-user isolated profile updates, verified password change, and authenticated upload."""
     client = TestClient(app)
+    headers_a, _ = _register_and_get_headers(client, "sarah.connor@cyberdyne.cloud", password="OldPassword123!", name="Sarah")
+    headers_b, _ = _register_and_get_headers(client, "john.doe@othercorp.io", password="OtherPassword123!", name="John")
 
-    # 1. Profile Update
+    # 1. Profile Update for User A does NOT affect User B
     update_payload = {
         "name": "Sarah Connor",
-        "email": "sarah.connor@cyberdyne.cloud",
-        "role": "Principal FinOps Architect",
+        "role": "DevOps & FinOps Specialist",
         "organization": "Skynet Defense Systems",
         "preferences": {
             "email_alerts_high_risk": True,
             "weekly_digest": True,
         }
     }
-    res_prof = client.post("/api/auth/profile", json=update_payload)
+    res_prof = client.post("/api/auth/profile", json=update_payload, headers=headers_a)
     assert res_prof.status_code == 200
     user_data = res_prof.json()["user"]
     assert user_data["name"] == "Sarah Connor"
     assert user_data["email"] == "sarah.connor@cyberdyne.cloud"
-    assert user_data["role"] == "Principal FinOps Architect"
+    assert user_data["role"] == "DevOps & FinOps Specialist"
     assert user_data["preferences"]["weekly_digest"] is True
 
-    # 2. Password Change
-    res_pass = client.post("/api/auth/password", json={"new_password": "secureNewPassword123!"})
+    # User B profile remains isolated
+    res_b = client.get("/api/auth/me", headers=headers_b)
+    assert res_b.status_code == 200
+    assert res_b.json()["user"]["name"] == "John"
+    assert res_b.json()["user"]["email"] == "john.doe@othercorp.io"
+
+    # 2. Password Change requires valid current_password
+    res_bad_pass = client.post(
+        "/api/auth/password",
+        json={"current_password": "WrongOldPassword", "new_password": "secureNewPassword123!"},
+        headers=headers_a,
+    )
+    assert res_bad_pass.status_code == 401
+
+    res_pass = client.post(
+        "/api/auth/password",
+        json={"current_password": "OldPassword123!", "new_password": "secureNewPassword123!"},
+        headers=headers_a,
+    )
     assert res_pass.status_code == 200
     assert res_pass.json()["status"] == "success"
 
-    # 3. Storage Upload
+    # Old password fails, new password succeeds
+    assert client.post("/api/auth/login", json={"email": "sarah.connor@cyberdyne.cloud", "password": "OldPassword123!"}).status_code == 401
+    assert client.post("/api/auth/login", json={"email": "sarah.connor@cyberdyne.cloud", "password": "secureNewPassword123!"}).status_code == 200
+
+    # 3. Storage Upload requires auth
     file_content = b"timestamp,resource_id,cpu_utilization\n1700000000,server-1,45.2\n"
+    assert client.post("/api/storage/upload", files={"file": ("test_trace.csv", file_content, "text/csv")}).status_code == 401
+
     res_upload = client.post(
         "/api/storage/upload",
-        files={"file": ("test_trace.csv", file_content, "text/csv")}
+        files={"file": ("test_trace.csv", file_content, "text/csv")},
+        headers=headers_a,
     )
     assert res_upload.status_code == 200
     up_data = res_upload.json()
     assert up_data["status"] == "success"
     assert up_data["filename"] == "test_trace.csv"
     assert up_data["size_bytes"] == len(file_content)
+
+
+def test_all_protected_post_endpoints_require_auth():
+    """Verify every protected POST endpoint rejects unauthenticated requests with 401."""
+    client = TestClient(app)
+    protected_posts = [
+        ("/api/auth/profile", {"name": "Hacker"}),
+        ("/api/auth/password", {"current_password": "abc", "new_password": "newpass123"}),
+        ("/api/auth/logout", None),
+        ("/api/simulate-step", {"current_servers": 3, "current_demand": 200, "forecast_demand": 250}),
+        ("/api/v2/recommendations/REC-001/approve", None),
+        ("/api/v2/recommendations/REC-001/reject", {"reason": "test"}),
+        ("/api/v2/recommendations/approve-all-low-risk", None),
+        ("/api/v2/apply", None),
+        ("/api/v2/undo", None),
+        ("/api/v2/what-if", {"resource_id": "ec2-prod-web-01", "target_size": "t3.large"}),
+        ("/api/v2/rules", {"preset": "Aggressive"}),
+        ("/api/v2/guided-start", {"preset": "Aggressive", "mode": "Auto-fix safe items"}),
+        ("/api/v2/load-sample", None),
+        ("/api/v2/clear-data", None),
+    ]
+    for path, body in protected_posts:
+        resp = client.post(path, json=body) if body is not None else client.post(path)
+        assert resp.status_code == 401, f"Expected 401 for unauthenticated POST {path}, got {resp.status_code}"
+
+    # Multipart upload endpoints without auth
+    assert client.post("/api/storage/upload", files={"file": ("a.csv", b"x", "text/csv")}).status_code == 401
+    assert client.post("/api/v2/upload-data", files={"file": ("a.csv", b"x", "text/csv")}).status_code == 401
 

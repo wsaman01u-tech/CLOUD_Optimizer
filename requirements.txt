@@ -17,6 +17,7 @@ iniconfig==2.3.1
 interface_meta==2.0.1
 joblib==1.6.0
 kiwisolver==1.5.1
+lightgbm>=4.0.0
 matplotlib==3.11.2
 narwhals==2.28.0
 numpy==2.5.4
@@ -26,12 +27,15 @@ pandas==3.1.0
 patsy==1.0.3
 pillow==13.0.0
 pluggy==1.7.0
+pyarrow>=15.0.0
 pydantic==2.14.2
 pydantic_core==2.50.2
 Pygments==2.21.0
 pyparsing==3.3.3
 pytest==9.2.0
 python-dateutil==3.0.0
+python-multipart>=0.0.9
+PyYAML>=6.0.1
 scikit-learn==1.9.1
 scipy==1.18.1
 six==1.17.0

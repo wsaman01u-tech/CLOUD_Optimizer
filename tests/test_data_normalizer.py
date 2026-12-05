@@ -45,9 +45,22 @@ def test_load_and_normalize_samples():
         assert "GCP" in summary["cloud_providers"]
 
 
+def _auth_headers(client: TestClient, email: str, password: str = "TestPass123!"):
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Normalizer Tester", "email": email, "password": password, "role": "Cloud Architect"},
+    )
+    if reg.status_code == 200:
+        return {"Authorization": f"Bearer {reg.json()['token']}"}
+    login = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert login.status_code == 200
+    return {"Authorization": f"Bearer {login.json()['token']}"}
+
+
 def test_api_upload_data_and_samples():
     """Verify /api/v2/upload-data and /api/v2/samples/{filename} endpoints."""
     client = TestClient(app)
+    headers = _auth_headers(client, "uploader.test@cloudopt.io")
 
     # 1. Download sample CSV
     resp = client.get("/api/v2/samples/multi_cloud_fleet_sample.csv")
@@ -55,10 +68,17 @@ def test_api_upload_data_and_samples():
     csv_bytes = resp.content
     assert len(csv_bytes) > 0
 
-    # 2. Upload CSV to ingestion endpoint
-    upload_resp = client.post(
+    # 2. Unauthenticated upload is rejected
+    assert client.post(
         "/api/v2/upload-data",
         files={"file": ("test_multi_cloud.csv", csv_bytes, "text/csv")}
+    ).status_code == 401
+
+    # 3. Authenticated upload succeeds
+    upload_resp = client.post(
+        "/api/v2/upload-data",
+        files={"file": ("test_multi_cloud.csv", csv_bytes, "text/csv")},
+        headers=headers,
     )
     assert upload_resp.status_code == 200
     data = upload_resp.json()
@@ -67,8 +87,8 @@ def test_api_upload_data_and_samples():
     assert data["summary"]["total_resources"] >= 10
     assert "AWS" in data["summary"]["cloud_providers"]
 
-    # 3. Check /api/v2/servers reflects multi-cloud fleet
-    servers_resp = client.get("/api/v2/servers")
+    # 4. Check /api/v2/servers reflects authenticated user's multi-cloud fleet
+    servers_resp = client.get("/api/v2/servers", headers=headers)
     assert servers_resp.status_code == 200
     servers = servers_resp.json()
     providers = set(s.get("cloud_provider") for s in servers)
@@ -80,13 +100,14 @@ def test_api_upload_data_and_samples():
 def test_reject_non_cloud_data():
     """Verify that non-cloud datasets (student grades, sales orders, HR payroll) are identified and rejected with HTTP 400."""
     client = TestClient(app)
+    headers = _auth_headers(client, "engineer@cloudopt.ai")
 
     # 1. Academic / Student Grades CSV
     student_csv = "student_id,student_name,grade,subject\n101,Alice Johnson,A,Mathematics\n102,Bob Smith,B,Physics\n"
     resp = client.post(
         "/api/v2/upload-data",
         files={"file": ("grades.csv", student_csv.encode("utf-8"), "text/csv")},
-        data={"user_email": "engineer@cloudopt.ai", "is_demo": "false"}
+        headers=headers,
     )
     assert resp.status_code == 400
     assert "Invalid Cloud Dataset" in resp.json()["detail"]
@@ -97,7 +118,7 @@ def test_reject_non_cloud_data():
     resp = client.post(
         "/api/v2/upload-data",
         files={"file": ("sales_orders.csv", sales_csv.encode("utf-8"), "text/csv")},
-        data={"user_email": "engineer@cloudopt.ai", "is_demo": "false"}
+        headers=headers,
     )
     assert resp.status_code == 400
     assert "Invalid Cloud Dataset" in resp.json()["detail"]
@@ -108,7 +129,7 @@ def test_reject_non_cloud_data():
     resp = client.post(
         "/api/v2/upload-data",
         files={"file": ("random_data.csv", garbage_csv.encode("utf-8"), "text/csv")},
-        data={"user_email": "engineer@cloudopt.ai", "is_demo": "false"}
+        headers=headers,
     )
     assert resp.status_code == 400
     assert "Invalid Cloud Dataset" in resp.json()["detail"]
@@ -178,12 +199,13 @@ def test_clean_unstructured_and_noisy_cloud_data():
 
 
 def test_real_user_account_empty_state_and_upload():
-    """Verify that an actual registered user starts with 0 data and populates upon upload."""
+    """Verify that registered users start with 0 data, isolate workspaces per token, and populate upon load/upload."""
     client = TestClient(app)
-    user_email = "alex.cloud.eng@enterprise.io"
+    headers_a = _auth_headers(client, "alex.cloud.eng@enterprise.io")
+    headers_b = _auth_headers(client, "isolated.peer@enterprise.io")
 
     # 1. Real user with no data uploaded yet -> should return empty state
-    summary_resp = client.get(f"/api/v2/summary?user_email={user_email}&is_demo=false")
+    summary_resp = client.get("/api/v2/summary", headers=headers_a)
     assert summary_resp.status_code == 200
     data = summary_resp.json()
     assert data["has_data"] is False
@@ -193,18 +215,21 @@ def test_real_user_account_empty_state_and_upload():
     assert data["items_needing_attention"] == 0
     assert "No cloud infrastructure connected yet" in data["plain_english_sentence"]
 
+    # Unauthenticated request without is_demo=true returns 401
+    assert client.get("/api/v2/summary").status_code == 401
+
     # Servers endpoint returns empty for real user without data
-    servers_resp = client.get(f"/api/v2/servers?user_email={user_email}&is_demo=false")
+    servers_resp = client.get("/api/v2/servers", headers=headers_a)
     assert servers_resp.status_code == 200
     assert len(servers_resp.json()) == 0
 
     # Recommendations endpoint returns empty for real user without data
-    recs_resp = client.get(f"/api/v2/recommendations?user_email={user_email}&is_demo=false")
+    recs_resp = client.get("/api/v2/recommendations", headers=headers_a)
     assert recs_resp.status_code == 200
     assert len(recs_resp.json()) == 0
 
-    # 2. Demo account still returns demo data
-    demo_resp = client.get("/api/v2/summary?user_email=admin@cloudopt.ai&is_demo=true")
+    # 2. Demo preview still returns demo data
+    demo_resp = client.get("/api/v2/summary?is_demo=true")
     assert demo_resp.status_code == 200
     demo_data = demo_resp.json()
     assert demo_data["has_data"] is True
@@ -212,23 +237,28 @@ def test_real_user_account_empty_state_and_upload():
     assert demo_data["current_monthly_cost"] > 0
     assert demo_data["items_needing_attention"] > 0
 
-    # 3. User loads sample fleet via /api/v2/load-sample
-    load_resp = client.post("/api/v2/load-sample", json={"user_email": user_email})
+    # 3. User A loads sample fleet via /api/v2/load-sample
+    load_resp = client.post("/api/v2/load-sample", headers=headers_a)
     assert load_resp.status_code == 200
     assert load_resp.json()["success"] is True
 
-    # User now has data!
-    summary_after = client.get(f"/api/v2/summary?user_email={user_email}&is_demo=false").json()
+    # User A now has data!
+    summary_after = client.get("/api/v2/summary", headers=headers_a).json()
     assert summary_after["has_data"] is True
     assert summary_after["current_monthly_cost"] > 0
 
-    servers_after = client.get(f"/api/v2/servers?user_email={user_email}&is_demo=false").json()
+    servers_after = client.get("/api/v2/servers", headers=headers_a).json()
     assert len(servers_after) >= 10
 
-    # 4. User clears data via /api/v2/clear-data
-    clear_resp = client.post("/api/v2/clear-data", json={"user_email": user_email})
+    # User B remains completely isolated with empty workspace
+    summary_b = client.get("/api/v2/summary", headers=headers_b).json()
+    assert summary_b["has_data"] is False
+    assert summary_b["current_monthly_cost"] == 0.0
+
+    # 4. User A clears data via /api/v2/clear-data
+    clear_resp = client.post("/api/v2/clear-data", headers=headers_a)
     assert clear_resp.status_code == 200
-    summary_cleared = client.get(f"/api/v2/summary?user_email={user_email}&is_demo=false").json()
+    summary_cleared = client.get("/api/v2/summary", headers=headers_a).json()
     assert summary_cleared["has_data"] is False
     assert summary_cleared["current_monthly_cost"] == 0.0
 
